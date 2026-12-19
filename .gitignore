@@ -1,0 +1,43 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+venv/
+.venv/
+.env
+.env.production
+*.env
+.env.*
+!.env.example
+
+# Django specific
+*.log
+db.sqlite3
+/media/
+/static/
+
+# VS Code and IDE-specific files
+.vscode/
+.idea/
+*.iml
+
+# PyCharm specific
+*.pyc
+*.pyo
+
+# Node.js
+node_modules/
+
+# Django Channels specific
+*.sqlite3
+celerybeat-schedule
+
+# Secret files
+config.json
+secrets.json
+
+# Django collectstatic output
+staticfiles/
+Backend/staticfiles/
