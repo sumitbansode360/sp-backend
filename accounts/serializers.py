@@ -1,6 +1,7 @@
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
+from drf_spectacular.utils import extend_schema_field
 
 User = get_user_model()
 
@@ -46,9 +47,11 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ['id', 'username', 'email', 'first_name', 'last_name', 'groups', 'user_permissions']
         read_only_fields = ['id', 'username']
 
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_groups(self, obj):
         return [group.name for group in obj.groups.all()]
 
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_user_permissions(self, obj):
         # Get all permissions from user's groups
         permissions = set()

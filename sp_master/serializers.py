@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from django.db import IntegrityError
+from drf_spectacular.utils import extend_schema_field
 from .models import Branch, SalesPerson, BranchMapping
 
 
@@ -84,6 +85,7 @@ class BranchMappingDetailSerializer(serializers.ModelSerializer):
         model = BranchMapping
         fields = ['id', 'branch_name', 'effective_from', 'effective_to', 'status']
 
+    @extend_schema_field(serializers.CharField())
     def get_branch_name(self, obj):
         return obj.branch.branch_name
 
@@ -362,6 +364,7 @@ class SalesPersonListSerializer(serializers.ModelSerializer):
             'aadhaar_number', 'created_at', 'branches'
         ]
 
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_branches(self, obj):
         """
         Get list of active branch names for this SP.

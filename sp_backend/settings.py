@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt.token_blacklist',
     'sp_master',
     'django_filters',
+    'drf_spectacular',
 ]
 
 MIDDLEWARE = [
@@ -142,6 +143,7 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
 # Simple JWT settings
@@ -169,3 +171,21 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 CORS_ALLOW_CREDENTIALS = True
+
+# Django Spectacular settings
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'SalesPerson API',
+    'DESCRIPTION': 'API for managing Sales Persons, Branches, and their mappings',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+    'ENUM_NAME_OVERRIDES': {
+        'SalesPersonStatusEnum': ['Active', 'Inactive', 'Exited'],
+        'BranchMappingStatusEnum': ['Active', 'Inactive'],
+    },
+    'TAGS': [
+        {'name': 'Authentication', 'description': 'Token obtain, refresh, and user management'},
+        {'name': 'Branches', 'description': 'Branch CRUD operations'},
+        {'name': 'Sales Persons', 'description': 'Sales Person CRUD operations and branch mappings'},
+    ],
+}
