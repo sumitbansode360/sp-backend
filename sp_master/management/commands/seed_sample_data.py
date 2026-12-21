@@ -1,3 +1,4 @@
+#sp_master/management/commands/seed_sample_data.py
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
 from sp_master.models import Branch, SalesPerson, BranchMapping
