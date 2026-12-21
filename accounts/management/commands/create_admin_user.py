@@ -1,42 +1,29 @@
-#accounts/management/commands/create_admin_user.py
-from django.core.management.base import BaseCommand
-from django.contrib.auth.models import Group
-from django.conf import settings
+import os
 
-User = settings.AUTH_USER_MODEL
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.core.management.base import BaseCommand, CommandError
 
 
 class Command(BaseCommand):
-    help = 'Create an admin user and assign to Admin group'
+    help = "Create a superuser and add it to the Admin group"
 
     def add_arguments(self, parser):
-        parser.add_argument('--username', type=str, default='admin', help='Admin username')
-        parser.add_argument('--password', type=str, default='admin123', help='Admin password')
-        parser.add_argument('--email', type=str, default='admin@example.com', help='Admin email')
+        parser.add_argument("--username", default="admin")
+        parser.add_argument("--email", required=True)
+        parser.add_argument("--password", default=os.environ.get("ADMIN_PASSWORD"),
+                            help="Or set the ADMIN_PASSWORD environment variable")
 
     def handle(self, *args, **options):
-        username = options['username']
-        password = options['password']
-        email = options['email']
-
-        # Get the User model class
-        from django.apps import apps
-        User = apps.get_model(settings.AUTH_USER_MODEL)
-
-        # Check if user already exists
-        if User.objects.filter(username=username).exists():
-            self.stdout.write(self.style.WARNING(f'User {username} already exists'))
+        User = get_user_model()
+        if not options["password"]:
+            raise CommandError("Provide --password or ADMIN_PASSWORD")
+        if User.objects.filter(username=options["username"]).exists():
+            self.stdout.write(self.style.WARNING("User already exists"))
             return
-
-        # Create superuser
         user = User.objects.create_superuser(
-            username=username,
-            email=email,
-            password=password
-        )
-        self.stdout.write(self.style.SUCCESS(f'Created superuser: {username}'))
-
-        # Assign to Admin group
-        admin_group = Group.objects.get(name='Admin')
-        user.groups.add(admin_group)
-        self.stdout.write(self.style.SUCCESS(f'Assigned {username} to Admin group'))
+            username=options["username"], email=options["email"],
+            password=options["password"])
+        group, _ = Group.objects.get_or_create(name="Admin")
+        user.groups.add(group)
+        self.stdout.write(self.style.SUCCESS(f"Created admin: {user.username}"))

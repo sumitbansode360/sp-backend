@@ -1,230 +1,154 @@
-#sp_master/models.py
 import uuid
-from datetime import timedelta
-from django.db import models
-from django.contrib.auth import get_user_model
-from django.core.validators import RegexValidator
+
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator, RegexValidator
+from django.db import models, transaction
 from django.utils import timezone
 
-User = get_user_model()
+
+def pan_card_path(instance, filename):
+    # Random name: never put a PAN or SP name in a file path
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"pan_cards/{uuid.uuid4().hex}.{extension}"
+
+
+def actor_field(related_name):
+    return models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name=related_name)
 
 
 class Branch(models.Model):
-    """
-    Branch Master model.
-    Branch name is unique and used as the mapping key.
-    """
+    """Read-only copy of the CAS branch list. CAS is the source of truth."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    branch_name = models.CharField(max_length=255, db_index=True)
-    branch_code = models.CharField(max_length=50, blank=True, null=True)
+    cas_branch_id = models.CharField(max_length=50, unique=True, null=True, blank=True)
+    branch_name = models.CharField(max_length=255, unique=True)
+    branch_code = models.CharField(max_length=50, unique=True, null=True, blank=True)
     is_active = models.BooleanField(default=True)
-    is_deleted = models.BooleanField(default=False)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='branches_created')
-    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='branches_updated')
 
     class Meta:
-        db_table = 'branch_master'
-        ordering = ['branch_name']
-        constraints = [
-            models.UniqueConstraint(
-                fields=['branch_name'],
-                condition=models.Q(is_deleted=False),
-                name='unique_branch_name_when_not_deleted'
-            )
-        ]
+        db_table = "branch_master"
+        ordering = ["branch_name"]
 
     def __str__(self):
         return self.branch_name
 
     def delete(self, *args, **kwargs):
-        """
-        Override delete to perform soft delete.
-        """
-        self.is_deleted = True
-        self.save()
-
-    def hard_delete(self, *args, **kwargs):
-        """
-        Perform actual hard delete.
-        """
-        return super().delete(*args, **kwargs)
+        raise ValidationError("Branches cannot be deleted; they are retained for audit.")
 
 
 class SalesPerson(models.Model):
-    """
-    Sales Person Master model.
-    Each SP can be mapped to multiple branches via BranchMapping.
-    """
-    STATUS_CHOICES = [
-        ('Active', 'Active'),
-        ('Inactive', 'Inactive'),
-        ('Exited', 'Exited'),
-    ]
+    class Status(models.TextChoices):
+        ACTIVE = "Active"
+        INACTIVE = "Inactive"
+        EXITED = "Exited"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    sp_unique_id = models.CharField(max_length=50, unique=True, db_index=True, verbose_name="SP Unique ID (Employee ID)")
-    sp_name = models.CharField(max_length=255, verbose_name="SP Name")
+    sp_unique_id = models.CharField("SP Unique ID (Employee ID)", max_length=50, unique=True)
+    sp_name = models.CharField("SP Name", max_length=255)
     irdai_urn = models.CharField(
-        max_length=50,
-        unique=True,
-        validators=[RegexValidator(r'^[a-zA-Z0-9]+$', 'IRDAI URN must be alphanumeric only.')],
-        verbose_name="IRDAI URN"
-    )
-    certificate_expiry_date = models.DateField(verbose_name="Certificate Expiry Date")
+        "IRDAI URN", max_length=50, unique=True,
+        validators=[RegexValidator(r"^[a-zA-Z0-9]+$", "IRDAI URN must be alphanumeric only.")])
+    certificate_expiry_date = models.DateField()
+    effective_date = models.DateField()
     mobile_number = models.CharField(
-        max_length=10,
-        unique=True,
-        validators=[RegexValidator(r'^\d{10}$', 'Mobile number must be exactly 10 digits.')],
-        verbose_name="Mobile Number"
-    )
-    email_id = models.EmailField(unique=True, verbose_name="Email ID")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Active')
-    effective_date = models.DateField(verbose_name="Effective Date")
+        max_length=10, unique=True,
+        validators=[RegexValidator(r"^[0-9]{10}$", "Mobile number must be exactly 10 digits.")])
+    email_id = models.EmailField("Email ID", unique=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     pan_number = models.CharField(
-        max_length=10,
-        validators=[RegexValidator(r'^[A-Z]{5}[0-9]{4}[A-Z]{1}$', 'Invalid PAN format. Expected format: ABCDE1234F.')],
-        verbose_name="PAN Number"
-    )
+        "PAN Number", max_length=10,
+        validators=[RegexValidator(r"^[A-Z]{5}[0-9]{4}[A-Z]$", "Invalid PAN format. Expected: ABCDE1234F.")])
     aadhaar_number = models.CharField(
-        max_length=12,
-        unique=True,
-        validators=[RegexValidator(r'^\d{12}$', 'Aadhaar number must be exactly 12 digits.')],
-        verbose_name="Aadhaar Number"
-    )
+        max_length=12, unique=True,
+        validators=[RegexValidator(r"^[0-9]{12}$", "Aadhaar number must be exactly 12 digits.")])
+    pan_card = models.FileField(
+        "PAN card image", upload_to=pan_card_path, blank=True,
+        validators=[FileExtensionValidator(["jpg", "jpeg", "png"])])
     is_deleted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='salespersons_created')
-    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='salespersons_updated')
+    created_by = actor_field("salespersons_created")
+    updated_by = actor_field("salespersons_updated")
 
     class Meta:
-        db_table = 'salesperson_master'
-        ordering = ['-created_at']
+        db_table = "salesperson_master"
+        ordering = ["-created_at"]
+        permissions = [("view_pan_card", "Can view PAN card images")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pan_number"],
+                condition=models.Q(status="Active", is_deleted=False),
+                name="unique_pan_among_active_sp",
+                violation_error_message="PAN number must be unique among active SPs."),
+        ]
 
     def __str__(self):
         return f"{self.sp_unique_id} - {self.sp_name}"
 
     def clean(self):
-        """
-        Custom validation:
-        - Certificate expiry date must be >= effective_date
-        - For Active SPs, certificate expiry must be >= today
-        - PAN must be unique among active SPs
-        """
         super().clean()
-
-        # Certificate expiry date validation
-        if self.certificate_expiry_date and self.effective_date:
-            if self.certificate_expiry_date < self.effective_date:
-                raise ValidationError({
-                    'certificate_expiry_date': 'Certificate expiry date cannot be earlier than effective date.'
-                })
-
-        if self.status == 'Active' and self.certificate_expiry_date:
-            if self.certificate_expiry_date < timezone.now().date():
-                raise ValidationError({
-                    'certificate_expiry_date': 'Certificate expiry date must be today or in the future for Active SPs.'
-                })
-
-        # PAN uniqueness among active SPs
-        if self.pan_number and self.status == 'Active':
-            active_sp_with_same_pan = SalesPerson.objects.filter(
-                pan_number=self.pan_number,
-                status='Active',
-                is_deleted=False
-            ).exclude(id=self.id)
-            if active_sp_with_same_pan.exists():
-                raise ValidationError({
-                    'pan_number': 'PAN number must be unique among active SPs.'
-                })
+        expiry = self.certificate_expiry_date
+        if expiry and self.effective_date and expiry < self.effective_date:
+            raise ValidationError({"certificate_expiry_date":
+                "Certificate expiry date cannot be earlier than effective date."})
+        if self.status == self.Status.ACTIVE and expiry and expiry < timezone.localdate():
+            raise ValidationError({"certificate_expiry_date":
+                "Certificate expiry date must be today or in the future for Active SPs."})
 
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
 
-    def delete(self, *args, **kwargs):
-        """
-        Override delete to perform soft delete.
-        """
+    @transaction.atomic
+    def delete(self, *args, user=None, **kwargs):
+        """Soft delete. Uses update() so an expired certificate cannot block it."""
+        for mapping in self.branch_mappings.filter(status="Active"):
+            mapping.end(user)
+        SalesPerson.objects.filter(pk=self.pk).update(
+            is_deleted=True, updated_by=user, updated_at=timezone.now())
         self.is_deleted = True
-        self.save()
-
-    def hard_delete(self, *args, **kwargs):
-        """
-        Perform actual hard delete.
-        """
-        return super().delete(*args, **kwargs)
 
 
 class BranchMapping(models.Model):
-    """
-    Branch Mapping model - represents the many-to-many relationship
-    between SalesPerson and Branch.
-    Each row is one SP-branch pair with effective dates.
-    """
-    MAPPING_STATUS_CHOICES = [
-        ('Active', 'Active'),
-        ('Inactive', 'Inactive'),
-    ]
+    class Status(models.TextChoices):
+        ACTIVE = "Active"
+        INACTIVE = "Inactive"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    salesperson = models.ForeignKey(SalesPerson, on_delete=models.CASCADE, related_name='branch_mappings')
-    branch = models.ForeignKey(Branch, on_delete=models.PROTECT, related_name='salesperson_mappings')
+    salesperson = models.ForeignKey(
+        SalesPerson, on_delete=models.PROTECT, related_name="branch_mappings")
+    branch = models.ForeignKey(
+        Branch, on_delete=models.PROTECT, related_name="salesperson_mappings")
     effective_from = models.DateField()
-    effective_to = models.DateField(null=True, blank=True)  # null means open-ended
-    status = models.CharField(max_length=20, choices=MAPPING_STATUS_CHOICES, default='Active')
-    is_deleted = models.BooleanField(default=False)
+    effective_to = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    created_by = actor_field("mappings_created")
+    updated_by = actor_field("mappings_updated")
 
     class Meta:
-        db_table = 'branch_mapping'
-        unique_together = [['salesperson', 'branch', 'effective_from', 'status']]
-        ordering = ['-effective_from']
+        db_table = "branch_mapping"
+        ordering = ["-effective_from", "-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["salesperson", "branch", "effective_from"],
+                name="unique_sp_branch_start"),
+            models.UniqueConstraint(
+                fields=["salesperson", "branch"], condition=models.Q(status="Active"),
+                name="one_active_mapping_per_sp_branch"),
+        ]
 
     def __str__(self):
-        return f"{self.salesperson.sp_unique_id} - {self.branch.branch_name} ({self.effective_from} to {self.effective_to or 'present'})"
+        return f"{self.salesperson.sp_unique_id} - {self.branch.branch_name}"
 
-    def clean(self):
-        """
-        Custom validation:
-        - No overlapping active date ranges for same SP-branch pair
-        """
-        super().clean()
-
-        # Check for overlapping active date ranges for same SP-branch pair
-        if self.salesperson and self.branch and self.effective_from:
-            overlapping_mappings = BranchMapping.objects.filter(
-                salesperson=self.salesperson,
-                branch=self.branch,
-                status='Active',
-                is_deleted=False
-            ).exclude(id=self.id)
-
-            for mapping in overlapping_mappings:
-                # Check if date ranges overlap
-                mapping_end = mapping.effective_to or timezone.now().date() + timezone.timedelta(days=365*100)
-                if self.effective_from <= mapping_end:
-                    raise ValidationError({
-                        'effective_from': 'Overlapping active date range exists for this SP-branch pair.'
-                    })
-
-    def save(self, *args, **kwargs):
-        self.full_clean()
-        super().save(*args, **kwargs)
-
-    def delete(self, *args, **kwargs):
-        """
-        Override delete to perform soft delete.
-        """
-        self.is_deleted = True
-        self.save()
-
-    def hard_delete(self, *args, **kwargs):
-        """
-        Perform actual hard delete.
-        """
-        return super().delete(*args, **kwargs)
+    def end(self, user=None):
+        today = timezone.localdate()
+        BranchMapping.objects.filter(pk=self.pk).update(
+            status=self.Status.INACTIVE, effective_to=max(today, self.effective_from),
+            updated_by=user, updated_at=timezone.now())

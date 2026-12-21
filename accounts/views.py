@@ -1,14 +1,26 @@
 #accounts/views.py
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.token_blacklist.models import (
+    BlacklistedToken, OutstandingToken)
 from rest_framework_simplejwt.tokens import RefreshToken
-from django.contrib.auth.models import User
-from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
-from drf_spectacular.types import OpenApiTypes
-from .serializers import CustomTokenObtainPairSerializer, UserSerializer
+from django.contrib.auth import get_user_model
+from drf_spectacular.utils import extend_schema
+from .emails import send_password_reset_email
+from .serializers import (
+    CustomTokenObtainPairSerializer, ForgotPasswordSerializer,
+    MessageSerializer, ResetPasswordSerializer, UserSerializer)
+
+User = get_user_model()
+
+
+class PasswordResetThrottle(AnonRateThrottle):
+    scope = 'password_reset'
+    rate = '5/hour'
 
 
 @extend_schema(
@@ -72,3 +84,45 @@ def logout_view(request):
         return Response({'detail': 'Successfully logged out'}, status=status.HTTP_200_OK)
     except Exception as e:
         return Response({'detail': 'Invalid token'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@extend_schema(
+    tags=['Authentication'],
+    summary='Request a password reset link',
+    description='Emails a reset link if an active account exists. The response is the same either way.',
+    request=ForgotPasswordSerializer,
+    responses={200: MessageSerializer},
+)
+@api_view(['POST'])
+@permission_classes([AllowAny])
+@throttle_classes([PasswordResetThrottle])
+def forgot_password_view(request):
+    serializer = ForgotPasswordSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    user = User.objects.filter(
+        email__iexact=serializer.validated_data['email'], is_active=True).first()
+    if user and user.has_usable_password():
+        send_password_reset_email(user)
+    return Response({'detail': 'If an account with that email exists, a reset link has been sent.'})
+
+
+@extend_schema(
+    tags=['Authentication'],
+    summary='Set a new password from a reset link',
+    description='Sets the password and blacklists the refresh tokens already issued to this user.',
+    request=ResetPasswordSerializer,
+    responses={200: MessageSerializer},
+)
+@api_view(['POST'])
+@permission_classes([AllowAny])
+@throttle_classes([PasswordResetThrottle])
+def reset_password_view(request, uidb64, token):
+    serializer = ResetPasswordSerializer(
+        data=request.data, context={'uidb64': uidb64, 'token': token})
+    serializer.is_valid(raise_exception=True)
+    user = serializer.validated_data['user']
+    user.set_password(serializer.validated_data['new_password'])
+    user.save(update_fields=['password'])
+    for outstanding in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=outstanding)
+    return Response({'detail': 'Your password has been reset. You can now log in.'})

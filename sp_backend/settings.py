@@ -114,7 +114,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = "Asia/Kolkata"
 
 USE_I18N = True
 
@@ -129,7 +129,7 @@ STATIC_URL = 'static/'
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Custom User Model
 AUTH_USER_MODEL = 'accounts.User'
@@ -144,6 +144,7 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'EXCEPTION_HANDLER': 'sp_master.exception.exception_handler',
 }
 
 # Simple JWT settings
@@ -174,18 +175,23 @@ CORS_ALLOW_CREDENTIALS = True
 
 # Django Spectacular settings
 SPECTACULAR_SETTINGS = {
-    'TITLE': 'SalesPerson API',
-    'DESCRIPTION': 'API for managing Sales Persons, Branches, and their mappings',
-    'VERSION': '1.0.0',
-    'SERVE_INCLUDE_SCHEMA': False,
-    'COMPONENT_SPLIT_REQUEST': True,
-    'ENUM_NAME_OVERRIDES': {
-        'SalesPersonStatusEnum': ['Active', 'Inactive', 'Exited'],
-        'BranchMappingStatusEnum': ['Active', 'Inactive'],
+    "TITLE": "SP Master API",
+    "VERSION": "1.0.0",
+    "ENUM_NAME_OVERRIDES": {
+        "SalesPersonStatusEnum": "sp_master.models.SalesPerson.Status",
+        "MappingStatusEnum": "sp_master.models.BranchMapping.Status",
     },
-    'TAGS': [
-        {'name': 'Authentication', 'description': 'Token obtain, refresh, and user management'},
-        {'name': 'Branches', 'description': 'Branch CRUD operations'},
-        {'name': 'Sales Persons', 'description': 'Sales Person CRUD operations and branch mappings'},
-    ],
 }
+
+FRONTEND_URL = "http://localhost:3000"
+PASSWORD_RESET_TIMEOUT = 3600  # seconds
+
+# Development prints emails to the terminal. Use the SMTP backend and your
+# office mail server details (from environment variables) in production.
+EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = "no-reply@example.com"
+
+# Uploaded PAN cards. Do NOT serve this folder publicly.
+MEDIA_ROOT = BASE_DIR / "private_media"
+
+EMPLOYEE_MASTER_VALIDATION = False
