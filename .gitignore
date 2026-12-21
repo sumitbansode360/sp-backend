@@ -17,6 +17,7 @@ venv/
 db.sqlite3
 /media/
 /static/
+/private_media/
 
 # VS Code and IDE-specific files
 .vscode/
