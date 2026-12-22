@@ -85,8 +85,8 @@ class SalesPersonViewSet(viewsets.ModelViewSet):
     }
     filter_backends = BACKENDS
     filterset_class = SalesPersonFilter
-    search_fields = ["sp_unique_id", "sp_name", "irdai_urn", "email_id", "mobile_number"]
-    ordering_fields = ["sp_name", "sp_unique_id", "certificate_expiry_date",
+    search_fields = ["sp_unique_id", "first_name", "middle_name", "last_name", "irdai_urn", "email_id", "mobile_number"]
+    ordering_fields = ["first_name", "last_name", "sp_unique_id", "certificate_expiry_date",
                        "effective_date", "created_at"]
     ordering = ["-created_at"]
 

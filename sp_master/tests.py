@@ -46,10 +46,10 @@ class SPTests(APITestCase):
     def payload(self, n=1, **extra):
         today = timezone.localdate()
         return {
-            "sp_unique_id": f"E{n}", "sp_name": "Test", "irdai_urn": f"URN{n}",
-            "mobile_number": f"900000000{n}", "email_id": f"sp{n}@example.com",
-            "pan_number": "abcde1234f", "aadhaar_number": f"12345678901{n}",
-            "effective_date": today.isoformat(),
+            "sp_unique_id": f"E{n}", "first_name": "Test", "last_name": "User",
+            "irdai_urn": f"URN{n}", "mobile_number": f"900000000{n}",
+            "email_id": f"sp{n}@example.com", "pan_number": "abcde1234f",
+            "aadhaar_number": f"12345678901{n}", "effective_date": today.isoformat(),
             "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
             "branches": ["Pune", "Mumbai"], **extra}
 
@@ -67,7 +67,7 @@ class SPTests(APITestCase):
         self.assertEqual(data["aadhaar_number"], "XXXXXXXX9011")
         self.assertEqual(data["pan_number"], "XXXXXX234F")
         response = self.client.patch(f"{URL}{pk}/", {
-            "sp_name": "New", "aadhaar_number": data["aadhaar_number"],
+            "first_name": "New", "last_name": "Name", "aadhaar_number": data["aadhaar_number"],
             "pan_number": data["pan_number"]}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(SalesPerson.objects.get(pk=pk).aadhaar_number, "123456789011")
@@ -97,7 +97,7 @@ class SPTests(APITestCase):
         pk = self.create()
         Branch.objects.filter(branch_name="Pune").update(is_active=False)
         response = self.client.patch(
-            f"{URL}{pk}/", {"sp_name": "N", "branches": ["Pune", "Mumbai"]}, format="json")
+            f"{URL}{pk}/", {"first_name": "N", "last_name": "N", "branches": ["Pune", "Mumbai"]}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
         response = self.client.patch(f"{URL}{pk}/", {"branches": ["Mumbai"]}, format="json")
         self.assertEqual(response.data["branches"], ["Mumbai"])
@@ -127,7 +127,7 @@ class SPTests(APITestCase):
 
     def test_filters_search_and_history(self):
         pk = self.create()
-        for query in ["branch=Pune", "search=urn1", "status=Active", "ordering=sp_name"]:
+        for query in ["branch=Pune", "search=Test", "status=Active", "ordering=first_name"]:
             self.assertEqual(self.client.get(f"{URL}?{query}").data["count"], 1, query)
         self.assertEqual(len(self.client.get(f"{URL}{pk}/mappings/").data), 2)
         self.assertEqual(self.client.get("/api/branches/?search=pun").data["count"], 1)

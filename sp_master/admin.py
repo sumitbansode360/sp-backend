@@ -26,9 +26,9 @@ class BranchAdmin(ReadOnlyAdmin):
 
 @admin.register(SalesPerson)
 class SalesPersonAdmin(ReadOnlyAdmin):
-    list_display = ["sp_unique_id", "sp_name", "irdai_urn", "status", "is_deleted"]
-    list_filter = ["status", "is_deleted"]
-    search_fields = ["sp_unique_id", "sp_name", "irdai_urn", "email_id"]
+    list_display = ["sp_unique_id", "sp_name", "irdai_urn", "training_id", "current_working_branch", "status", "is_deleted"]
+    list_filter = ["status", "is_deleted", "current_working_branch"]
+    search_fields = ["sp_unique_id", "sp_name", "irdai_urn", "email_id", "training_id"]
     exclude = ["pan_number", "aadhaar_number", "pan_card"]
     readonly_fields = ["masked_pan", "masked_aadhaar"]
 

@@ -49,7 +49,9 @@ class SalesPerson(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     sp_unique_id = models.CharField("SP Unique ID (Employee ID)", max_length=50, unique=True)
-    sp_name = models.CharField("SP Name", max_length=255)
+    first_name = models.CharField("First Name", max_length=100)
+    middle_name = models.CharField("Middle Name", max_length=100, blank=True, null=True)
+    last_name = models.CharField("Last Name", max_length=100)
     irdai_urn = models.CharField(
         "IRDAI URN", max_length=50, unique=True,
         validators=[RegexValidator(r"^[a-zA-Z0-9]+$", "IRDAI URN must be alphanumeric only.")])
@@ -69,6 +71,11 @@ class SalesPerson(models.Model):
     pan_card = models.FileField(
         "PAN card image", upload_to=pan_card_path, blank=True,
         validators=[FileExtensionValidator(["jpg", "jpeg", "png"])])
+    training_id = models.CharField("Training ID", max_length=50, blank=True, null=True)
+    current_working_branch = models.ForeignKey(
+        Branch, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="current_working_salespersons",
+        verbose_name="Current Working Branch")
     is_deleted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -87,8 +94,19 @@ class SalesPerson(models.Model):
                 violation_error_message="PAN number must be unique among active SPs."),
         ]
 
+    @property
+    def sp_name(self):
+        """Legacy property for backward compatibility."""
+        full_name = f"{self.first_name} {self.last_name}"
+        if self.middle_name:
+            full_name = f"{self.first_name} {self.middle_name} {self.last_name}"
+        return full_name
+
     def __str__(self):
-        return f"{self.sp_unique_id} - {self.sp_name}"
+        full_name = f"{self.first_name} {self.last_name}"
+        if self.middle_name:
+            full_name = f"{self.first_name} {self.middle_name} {self.last_name}"
+        return f"{self.sp_unique_id} - {full_name}"
 
     def clean(self):
         super().clean()
@@ -145,6 +163,9 @@ class BranchMapping(models.Model):
         ]
 
     def __str__(self):
+        full_name = f"{self.salesperson.first_name} {self.salesperson.last_name}"
+        if self.salesperson.middle_name:
+            full_name = f"{self.salesperson.first_name} {self.salesperson.middle_name} {self.salesperson.last_name}"
         return f"{self.salesperson.sp_unique_id} - {self.branch.branch_name}"
 
     def end(self, user=None):

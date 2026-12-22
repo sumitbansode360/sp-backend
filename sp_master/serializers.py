@@ -52,13 +52,24 @@ class SalesPersonReadSerializer(serializers.ModelSerializer):
     aadhaar_number = serializers.SerializerMethodField()
     has_pan_card = serializers.SerializerMethodField()
     branches = serializers.SerializerMethodField()
+    training_id = serializers.CharField(allow_null=True, required=False)
+    current_working_branch = serializers.CharField(source="current_working_branch.branch_name", allow_null=True, required=False)
+    sp_name = serializers.SerializerMethodField()
 
     class Meta:
         model = SalesPerson
         fields = [
-            "id", "sp_unique_id", "sp_name", "irdai_urn", "certificate_expiry_date",
-            "effective_date", "mobile_number", "email_id", "status", "pan_number",
-            "aadhaar_number", "has_pan_card", "branches", "created_at", "updated_at"]
+            "id", "sp_unique_id", "first_name", "middle_name", "last_name", "sp_name",
+            "irdai_urn", "certificate_expiry_date", "effective_date", "mobile_number",
+            "email_id", "status", "pan_number", "aadhaar_number", "has_pan_card",
+            "branches", "training_id", "current_working_branch", "created_at", "updated_at"]
+
+    def get_sp_name(self, obj) -> str:
+        """Return full name for backward compatibility."""
+        full_name = f"{obj.first_name} {obj.last_name}"
+        if obj.middle_name:
+            full_name = f"{obj.first_name} {obj.middle_name} {obj.last_name}"
+        return full_name
 
     def get_pan_number(self, obj) -> str:
         return mask(obj.pan_number)
@@ -78,9 +89,10 @@ class SalesPersonReadSerializer(serializers.ModelSerializer):
 
 class SalesPersonDetailSerializer(SalesPersonReadSerializer):
     branch_mappings = BranchMappingSerializer(many=True, read_only=True)
+    current_working_branch_code = serializers.CharField(source="current_working_branch.branch_code", allow_null=True, required=False)
 
     class Meta(SalesPersonReadSerializer.Meta):
-        fields = SalesPersonReadSerializer.Meta.fields + ["branch_mappings"]
+        fields = SalesPersonReadSerializer.Meta.fields + ["branch_mappings", "current_working_branch_code"]
 
 
 class SalesPersonWriteSerializer(serializers.ModelSerializer):
@@ -88,13 +100,16 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
         child=serializers.CharField(), write_only=True, required=False,
         help_text="Branch names. Required on create.")
     pan_card = pan_card_field(required=False)
+    training_id = serializers.CharField(allow_null=True, required=False)
+    current_working_branch = serializers.CharField(write_only=True, allow_null=True, required=False)
 
     class Meta:
         model = SalesPerson
         fields = [
-            "sp_unique_id", "sp_name", "irdai_urn", "certificate_expiry_date",
-            "effective_date", "mobile_number", "email_id", "status",
-            "pan_number", "aadhaar_number", "pan_card", "branches"]
+            "sp_unique_id", "first_name", "middle_name", "last_name",
+            "irdai_urn", "certificate_expiry_date", "effective_date", "mobile_number",
+            "email_id", "status", "pan_number", "aadhaar_number", "pan_card",
+            "branches", "training_id", "current_working_branch"]
         validators = []  # conditional PAN rule is checked by the model
 
     def to_internal_value(self, data):
@@ -107,11 +122,26 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
             data = dict(data)
         if isinstance(data.get("pan_number"), str):
             data["pan_number"] = data["pan_number"].strip().upper()
+
+        # Handle multipart form data where single values might be sent as lists
+        for field in ["current_working_branch", "training_id"]:
+            if field in data and isinstance(data[field], list):
+                data[field] = data[field][0] if data[field] else None
+
         if self.instance:
             # An edit form may send the masked value back: treat it as unchanged
             for field in ("pan_number", "aadhaar_number"):
                 if data.get(field) == mask(getattr(self.instance, field)):
                     data.pop(field)
+        # Handle current_working_branch - convert branch name to Branch object
+        if "current_working_branch" in data and data["current_working_branch"]:
+            try:
+                from .models import Branch
+                branch = Branch.objects.get(branch_name=data["current_working_branch"], is_active=True)
+                data["current_working_branch"] = branch.id
+            except Branch.DoesNotExist:
+                raise serializers.ValidationError(
+                    {"current_working_branch": f'Branch "{data["current_working_branch"]}" does not exist or is inactive.'})
         return super().to_internal_value(data)
 
     def validate(self, attrs):
@@ -128,6 +158,13 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
             if not attrs.get("branches"):
                 raise serializers.ValidationError(
                     {"branches": "Select at least one branch."})
+            # Validate name fields for new instances
+            if not attrs.get("first_name"):
+                raise serializers.ValidationError(
+                    {"first_name": "First name is required."})
+            if not attrs.get("last_name"):
+                raise serializers.ValidationError(
+                    {"last_name": "Last name is required."})
             attrs = employee_master.apply(attrs)
 
         expiry, effective = value("certificate_expiry_date"), value("effective_date")
