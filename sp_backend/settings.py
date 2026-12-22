@@ -10,8 +10,13 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
 from pathlib import Path
 from datetime import timedelta
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -195,3 +200,12 @@ DEFAULT_FROM_EMAIL = "no-reply@example.com"
 MEDIA_ROOT = BASE_DIR / "private_media"
 
 EMPLOYEE_MASTER_VALIDATION = False
+
+# CAS Oracle Database Configuration
+CAS_ORACLE_USER = os.environ.get('CAS_ORACLE_USER')
+CAS_ORACLE_PASSWORD = os.environ.get('CAS_ORACLE_PASSWORD')
+CAS_ORACLE_DSN = os.environ.get('CAS_ORACLE_DSN')  # Format: host:port/service_name
+CAS_BRANCH_SYNC_QUERY = os.environ.get(
+    'CAS_BRANCH_SYNC_QUERY',
+    'SELECT branch_id, branch_code, branch_name FROM Cas.branch_data'
+)
