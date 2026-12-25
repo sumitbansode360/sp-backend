@@ -1,0 +1,1403 @@
+openapi: 3.0.3
+info:
+  title: SP Master API
+  version: 1.0.0
+paths:
+  /api/auth/forgot-password/:
+    post:
+      operationId: auth_forgot_password_create
+      description: Emails a reset link if an active account exists. The response is
+        the same either way.
+      summary: Request a password reset link
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ForgotPassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ForgotPassword'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+          description: ''
+  /api/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      description: Logout by blacklisting the refresh token. Requires the refresh
+        token in request body.
+      summary: Logout user
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refresh:
+                  type: string
+                  description: Refresh token to blacklist
+              required:
+              - refresh
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                description: Successfully logged out
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                description: Invalid token
+          description: ''
+  /api/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      description: Retrieve details of the currently authenticated user including
+        groups and permissions.
+      summary: Get current user details
+      tags:
+      - Authentication
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+  /api/auth/reset-password/{uidb64}/{token}/:
+    post:
+      operationId: auth_reset_password_create
+      description: Sets the password and blacklists the refresh tokens already issued
+        to this user.
+      summary: Set a new password from a reset link
+      parameters:
+      - in: path
+        name: token
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: uidb64
+        schema:
+          type: string
+        required: true
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ResetPassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ResetPassword'
+        required: true
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+          description: ''
+  /api/branches/:
+    get:
+      operationId: branches_list
+      description: Read-only copy of CAS branches. Search by name or code.
+      summary: List branches
+      parameters:
+      - in: query
+        name: branch_code
+        schema:
+          type: string
+      - in: query
+        name: branch_name
+        schema:
+          type: string
+      - in: query
+        name: branch_name__icontains
+        schema:
+          type: string
+      - in: query
+        name: is_active
+        schema:
+          type: boolean
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - Branches
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBranchList'
+          description: ''
+  /api/branches/{id}/:
+    get:
+      operationId: branches_retrieve
+      summary: Get a branch
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this branch.
+        required: true
+      tags:
+      - Branches
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Branch'
+          description: ''
+  /api/external/v1/branches/{branch_code}/salespersons/:
+    get:
+      operationId: external_v1_branches_salespersons_retrieve
+      parameters:
+      - in: path
+        name: branch_code
+        schema:
+          type: string
+        required: true
+      tags:
+      - external
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/salespersons/:
+    get:
+      operationId: salespersons_list
+      description: Filter, search and order. Aadhaar and PAN are masked.
+      summary: List sales persons
+      parameters:
+      - in: query
+        name: branch
+        schema:
+          type: string
+        description: Active branch name
+      - in: query
+        name: certificate_expiry_date__gte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: certificate_expiry_date__lte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: effective_date__gte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: effective_date__lte
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: first_name__icontains
+        schema:
+          type: string
+      - in: query
+        name: irdai_urn
+        schema:
+          type: string
+      - in: query
+        name: irdai_urn__icontains
+        schema:
+          type: string
+      - in: query
+        name: last_name__icontains
+        schema:
+          type: string
+      - in: query
+        name: middle_name__icontains
+        schema:
+          type: string
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: sp_unique_id
+        schema:
+          type: string
+      - in: query
+        name: sp_unique_id__icontains
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - Active
+          - Exited
+          - Inactive
+        description: |-
+          * `Active` - Active
+          * `Inactive` - Inactive
+          * `Exited` - Exited
+      - in: query
+        name: training_id
+        schema:
+          type: string
+      - in: query
+        name: training_id__icontains
+        schema:
+          type: string
+      tags:
+      - Sales Persons
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSalesPersonReadList'
+          description: ''
+    post:
+      operationId: salespersons_create
+      description: JSON, or multipart when sending pan_card (repeat the branches field).
+      summary: Create a sales person
+      tags:
+      - Sales Persons
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesPersonWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SalesPersonWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SalesPersonWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPersonDetail'
+          description: ''
+  /api/salespersons/{id}/:
+    get:
+      operationId: salespersons_retrieve
+      summary: Get a sales person with mapping history
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPersonDetail'
+          description: ''
+    put:
+      operationId: salespersons_update
+      summary: Replace a sales person
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalesPersonWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SalesPersonWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SalesPersonWrite'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPersonDetail'
+          description: ''
+    patch:
+      operationId: salespersons_partial_update
+      description: Inactive or Exited ends all active mappings.
+      summary: Update a sales person
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSalesPersonWrite'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSalesPersonWrite'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSalesPersonWrite'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SalesPersonDetail'
+          description: ''
+    delete:
+      operationId: salespersons_destroy
+      summary: Soft delete a sales person (Admin)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: ''
+  /api/salespersons/{id}/add_branch/:
+    post:
+      operationId: salespersons_add_branch_create
+      summary: Map a branch
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchName'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BranchName'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BranchName'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: ''
+  /api/salespersons/{id}/mappings/:
+    get:
+      operationId: salespersons_mappings_list
+      summary: Branch mapping history
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BranchMapping'
+          description: ''
+  /api/salespersons/{id}/pan-card/:
+    get:
+      operationId: salespersons_pan_card_retrieve
+      summary: Download PAN card image
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+          description: ''
+    put:
+      operationId: salespersons_pan_card_update
+      summary: Upload or replace PAN card
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PanCard'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: ''
+  /api/salespersons/{id}/remove_branch/:
+    post:
+      operationId: salespersons_remove_branch_create
+      summary: Remove a branch (end-dates the mapping)
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this sales person.
+        required: true
+      tags:
+      - Sales Persons
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BranchName'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BranchName'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BranchName'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Detail'
+          description: ''
+  /api/schema/:
+    get:
+      operationId: schema_retrieve
+      description: |-
+        OpenApi3 schema for this API. Format can be selected via content negotiation.
+
+        - YAML: application/vnd.oai.openapi
+        - JSON: application/vnd.oai.openapi+json
+      parameters:
+      - in: query
+        name: format
+        schema:
+          type: string
+          enum:
+          - json
+          - yaml
+      - in: query
+        name: lang
+        schema:
+          type: string
+          enum:
+          - af
+          - ar
+          - ar-dz
+          - ast
+          - az
+          - be
+          - bg
+          - bn
+          - br
+          - bs
+          - ca
+          - ckb
+          - cs
+          - cy
+          - da
+          - de
+          - dsb
+          - el
+          - en
+          - en-au
+          - en-gb
+          - eo
+          - es
+          - es-ar
+          - es-co
+          - es-mx
+          - es-ni
+          - es-ve
+          - et
+          - eu
+          - fa
+          - fi
+          - fr
+          - fy
+          - ga
+          - gd
+          - gl
+          - he
+          - hi
+          - hr
+          - hsb
+          - hu
+          - hy
+          - ia
+          - id
+          - ig
+          - io
+          - is
+          - it
+          - ja
+          - ka
+          - kab
+          - kk
+          - km
+          - kn
+          - ko
+          - ky
+          - lb
+          - lt
+          - lv
+          - mk
+          - ml
+          - mn
+          - mr
+          - ms
+          - my
+          - nb
+          - ne
+          - nl
+          - nn
+          - os
+          - pa
+          - pl
+          - pt
+          - pt-br
+          - ro
+          - ru
+          - sk
+          - sl
+          - sq
+          - sr
+          - sr-latn
+          - sv
+          - sw
+          - ta
+          - te
+          - tg
+          - th
+          - tk
+          - tr
+          - tt
+          - udm
+          - ug
+          - uk
+          - ur
+          - uz
+          - vi
+          - zh-hans
+          - zh-hant
+      tags:
+      - schema
+      security:
+      - jwtAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/vnd.oai.openapi:
+              schema:
+                type: object
+                additionalProperties: {}
+            application/yaml:
+              schema:
+                type: object
+                additionalProperties: {}
+            application/vnd.oai.openapi+json:
+              schema:
+                type: object
+                additionalProperties: {}
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/token/:
+    post:
+      operationId: token_create
+      description: Authenticate user and return access and refresh tokens. Include
+        username and password in request body.
+      summary: Obtain JWT token pair
+      tags:
+      - Authentication
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CustomTokenObtainPair'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomTokenObtainPair'
+          description: ''
+  /api/token/refresh/:
+    post:
+      operationId: token_refresh_create
+      description: |-
+        Takes a refresh type JSON web token and returns an access type JSON web
+        token if the refresh token is valid.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefresh'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+components:
+  schemas:
+    Branch:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        cas_branch_id:
+          type: string
+          readOnly: true
+          nullable: true
+        branch_name:
+          type: string
+          readOnly: true
+        branch_code:
+          type: string
+          readOnly: true
+          nullable: true
+        is_active:
+          type: boolean
+          readOnly: true
+        last_synced_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - branch_code
+      - branch_name
+      - cas_branch_id
+      - id
+      - is_active
+      - last_synced_at
+    BranchMapping:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        branch_name:
+          type: string
+          readOnly: true
+        branch_code:
+          type: string
+          readOnly: true
+          nullable: true
+        effective_from:
+          type: string
+          format: date
+        effective_to:
+          type: string
+          format: date
+          nullable: true
+        status:
+          $ref: '#/components/schemas/MappingStatusEnum'
+      required:
+      - branch_code
+      - branch_name
+      - effective_from
+      - id
+    BranchName:
+      type: object
+      properties:
+        branch_name:
+          type: string
+      required:
+      - branch_name
+    CustomTokenObtainPair:
+      type: object
+      description: |-
+        Custom JWT token serializer that includes user's groups and permissions
+        in the access token payload.
+      properties:
+        username:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - password
+      - username
+    Detail:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    ForgotPassword:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+    MappingStatusEnum:
+      enum:
+      - Active
+      - Inactive
+      type: string
+      description: |-
+        * `Active` - Active
+        * `Inactive` - Inactive
+    Message:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    PaginatedBranchList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Branch'
+    PaginatedSalesPersonReadList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SalesPersonRead'
+    PanCard:
+      type: object
+      properties:
+        pan_card:
+          type: string
+          format: uri
+          writeOnly: true
+      required:
+      - pan_card
+    PatchedSalesPersonWrite:
+      type: object
+      properties:
+        sp_unique_id:
+          type: string
+          title: SP Unique ID (Employee ID)
+          maxLength: 50
+        first_name:
+          type: string
+          maxLength: 100
+        middle_name:
+          type: string
+          nullable: true
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        irdai_urn:
+          type: string
+          pattern: ^[a-zA-Z0-9]+$
+          maxLength: 50
+        certificate_expiry_date:
+          type: string
+          format: date
+        effective_date:
+          type: string
+          format: date
+        mobile_number:
+          type: string
+          pattern: ^[0-9]{10}$
+          maxLength: 10
+        email_id:
+          type: string
+          format: email
+          maxLength: 254
+        status:
+          $ref: '#/components/schemas/SalesPersonStatusEnum'
+        pan_number:
+          type: string
+          pattern: ^[A-Z]{5}[0-9]{4}[A-Z]$
+          maxLength: 10
+        aadhaar_number:
+          type: string
+          pattern: ^[0-9]{12}$
+          maxLength: 12
+        pan_card:
+          type: string
+          format: uri
+          nullable: true
+          writeOnly: true
+        branches:
+          type: array
+          items:
+            type: string
+          writeOnly: true
+          description: Branch names. Required on create.
+        training_id:
+          type: string
+          nullable: true
+        current_working_branch:
+          type: string
+          writeOnly: true
+          nullable: true
+    ResetPassword:
+      type: object
+      description: Needs uidb64 and token (from the reset link) in the context.
+      properties:
+        new_password:
+          type: string
+          writeOnly: true
+        confirm_password:
+          type: string
+          writeOnly: true
+      required:
+      - confirm_password
+      - new_password
+    SalesPersonDetail:
+      type: object
+      description: List response. Aadhaar and PAN are always masked.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        sp_unique_id:
+          type: string
+          title: SP Unique ID (Employee ID)
+          maxLength: 50
+        first_name:
+          type: string
+          maxLength: 100
+        middle_name:
+          type: string
+          nullable: true
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        sp_name:
+          type: string
+          description: Return full name for backward compatibility.
+          readOnly: true
+        irdai_urn:
+          type: string
+          pattern: ^[a-zA-Z0-9]+$
+          maxLength: 50
+        certificate_expiry_date:
+          type: string
+          format: date
+        effective_date:
+          type: string
+          format: date
+        mobile_number:
+          type: string
+          pattern: ^[0-9]{10}$
+          maxLength: 10
+        email_id:
+          type: string
+          format: email
+          maxLength: 254
+        status:
+          $ref: '#/components/schemas/SalesPersonStatusEnum'
+        pan_number:
+          type: string
+          readOnly: true
+        aadhaar_number:
+          type: string
+          readOnly: true
+        has_pan_card:
+          type: boolean
+          readOnly: true
+        branches:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        training_id:
+          type: string
+          nullable: true
+        current_working_branch:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        branch_mappings:
+          type: array
+          items:
+            $ref: '#/components/schemas/BranchMapping'
+          readOnly: true
+        current_working_branch_code:
+          type: string
+          nullable: true
+      required:
+      - aadhaar_number
+      - branch_mappings
+      - branches
+      - certificate_expiry_date
+      - created_at
+      - effective_date
+      - email_id
+      - first_name
+      - has_pan_card
+      - id
+      - irdai_urn
+      - last_name
+      - mobile_number
+      - pan_number
+      - sp_name
+      - sp_unique_id
+      - updated_at
+    SalesPersonRead:
+      type: object
+      description: List response. Aadhaar and PAN are always masked.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        sp_unique_id:
+          type: string
+          title: SP Unique ID (Employee ID)
+          maxLength: 50
+        first_name:
+          type: string
+          maxLength: 100
+        middle_name:
+          type: string
+          nullable: true
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        sp_name:
+          type: string
+          description: Return full name for backward compatibility.
+          readOnly: true
+        irdai_urn:
+          type: string
+          pattern: ^[a-zA-Z0-9]+$
+          maxLength: 50
+        certificate_expiry_date:
+          type: string
+          format: date
+        effective_date:
+          type: string
+          format: date
+        mobile_number:
+          type: string
+          pattern: ^[0-9]{10}$
+          maxLength: 10
+        email_id:
+          type: string
+          format: email
+          maxLength: 254
+        status:
+          $ref: '#/components/schemas/SalesPersonStatusEnum'
+        pan_number:
+          type: string
+          readOnly: true
+        aadhaar_number:
+          type: string
+          readOnly: true
+        has_pan_card:
+          type: boolean
+          readOnly: true
+        branches:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        training_id:
+          type: string
+          nullable: true
+        current_working_branch:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - aadhaar_number
+      - branches
+      - certificate_expiry_date
+      - created_at
+      - effective_date
+      - email_id
+      - first_name
+      - has_pan_card
+      - id
+      - irdai_urn
+      - last_name
+      - mobile_number
+      - pan_number
+      - sp_name
+      - sp_unique_id
+      - updated_at
+    SalesPersonStatusEnum:
+      enum:
+      - Active
+      - Inactive
+      - Exited
+      type: string
+      description: |-
+        * `Active` - Active
+        * `Inactive` - Inactive
+        * `Exited` - Exited
+    SalesPersonWrite:
+      type: object
+      properties:
+        sp_unique_id:
+          type: string
+          title: SP Unique ID (Employee ID)
+          maxLength: 50
+        first_name:
+          type: string
+          maxLength: 100
+        middle_name:
+          type: string
+          nullable: true
+          maxLength: 100
+        last_name:
+          type: string
+          maxLength: 100
+        irdai_urn:
+          type: string
+          pattern: ^[a-zA-Z0-9]+$
+          maxLength: 50
+        certificate_expiry_date:
+          type: string
+          format: date
+        effective_date:
+          type: string
+          format: date
+        mobile_number:
+          type: string
+          pattern: ^[0-9]{10}$
+          maxLength: 10
+        email_id:
+          type: string
+          format: email
+          maxLength: 254
+        status:
+          $ref: '#/components/schemas/SalesPersonStatusEnum'
+        pan_number:
+          type: string
+          pattern: ^[A-Z]{5}[0-9]{4}[A-Z]$
+          maxLength: 10
+        aadhaar_number:
+          type: string
+          pattern: ^[0-9]{12}$
+          maxLength: 12
+        pan_card:
+          type: string
+          format: uri
+          nullable: true
+          writeOnly: true
+        branches:
+          type: array
+          items:
+            type: string
+          writeOnly: true
+          description: Branch names. Required on create.
+        training_id:
+          type: string
+          nullable: true
+        current_working_branch:
+          type: string
+          writeOnly: true
+          nullable: true
+      required:
+      - aadhaar_number
+      - certificate_expiry_date
+      - effective_date
+      - email_id
+      - first_name
+      - irdai_urn
+      - last_name
+      - mobile_number
+      - pan_number
+      - sp_unique_id
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          writeOnly: true
+      required:
+      - access
+      - refresh
+    User:
+      type: object
+      description: Serializer for User model.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
+            only.
+        email:
+          type: string
+          format: email
+          title: Email address
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        groups:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        user_permissions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
+      - email
+      - groups
+      - id
+      - user_permissions
+      - username
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
