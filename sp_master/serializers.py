@@ -101,7 +101,7 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
         help_text="Branch names. Required on create.")
     pan_card = pan_card_field(required=False)
     training_id = serializers.CharField(allow_null=True, required=False)
-    current_working_branch = serializers.CharField(write_only=True, allow_null=True, required=False)
+    current_working_branch = serializers.SlugRelatedField(slug_field="branch_name", queryset=Branch.objects.filter(is_active=True), write_only=True, allow_null=True, required=False)
 
     class Meta:
         model = SalesPerson
@@ -133,15 +133,7 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
             for field in ("pan_number", "aadhaar_number"):
                 if data.get(field) == mask(getattr(self.instance, field)):
                     data.pop(field)
-        # Handle current_working_branch - convert branch name to Branch object
-        if "current_working_branch" in data and data["current_working_branch"]:
-            try:
-                from .models import Branch
-                branch = Branch.objects.get(branch_name=data["current_working_branch"], is_active=True)
-                data["current_working_branch"] = branch.id
-            except Branch.DoesNotExist:
-                raise serializers.ValidationError(
-                    {"current_working_branch": f'Branch "{data["current_working_branch"]}" does not exist or is inactive.'})
+
         return super().to_internal_value(data)
 
     def validate(self, attrs):
@@ -165,6 +157,10 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
             if not attrs.get("last_name"):
                 raise serializers.ValidationError(
                     {"last_name": "Last name is required."})
+            if not attrs.get("current_working_branch"):
+                raise serializers.ValidationError({
+                    "current_working_branch": "Working branch is required."
+                })
             attrs = employee_master.apply(attrs)
 
         expiry, effective = value("certificate_expiry_date"), value("effective_date")
