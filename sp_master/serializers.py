@@ -174,11 +174,13 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         user = validated_data.pop("user")
-        return services.create_salesperson(validated_data, user)
+        request = validated_data.pop("request", None)
+        return services.create_salesperson(validated_data, user, request)
 
     def update(self, instance, validated_data):
         user = validated_data.pop("user")
-        return services.update_salesperson(instance, validated_data, user)
+        request = validated_data.pop("request", None)
+        return services.update_salesperson(instance, validated_data, user, request)
 
     def to_representation(self, instance):
         instance = SalesPerson.objects.prefetch_related(

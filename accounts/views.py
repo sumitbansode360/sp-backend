@@ -35,6 +35,25 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     """
     serializer_class = CustomTokenObtainPairSerializer
 
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        if response.status_code == 200:
+            # Log successful login
+            from sp_master.audit import log_action
+            user = request.user if hasattr(request, 'user') else None
+            if user and user.is_authenticated:
+                log_action(
+                    actor=user,
+                    action='LOGIN',
+                    entity_type='User',
+                    entity_id=str(user.id),
+                    old_values=None,
+                    new_values={'email': user.email},
+                    source='UI',
+                    request=request
+                )
+        return response
+
 
 @extend_schema(
     tags=['Authentication'],
@@ -81,6 +100,20 @@ def logout_view(request):
         if refresh_token:
             token = RefreshToken(refresh_token)
             token.blacklist()
+
+        # Log logout
+        from sp_master.audit import log_action
+        log_action(
+            actor=request.user,
+            action='LOGOUT',
+            entity_type='User',
+            entity_id=str(request.user.id),
+            old_values=None,
+            new_values={'email': request.user.email},
+            source='UI',
+            request=request
+        )
+
         return Response({'detail': 'Successfully logged out'}, status=status.HTTP_200_OK)
     except Exception as e:
         return Response({'detail': 'Invalid token'}, status=status.HTTP_400_BAD_REQUEST)
@@ -125,4 +158,18 @@ def reset_password_view(request, uidb64, token):
     user.save(update_fields=['password'])
     for outstanding in OutstandingToken.objects.filter(user=user):
         BlacklistedToken.objects.get_or_create(token=outstanding)
+
+    # Log password reset
+    from sp_master.audit import log_action
+    log_action(
+        actor=user,
+        action='UPDATE',
+        entity_type='User',
+        entity_id=str(user.id),
+        old_values={'email': user.email},
+        new_values={'email': user.email, 'action': 'password_reset'},
+        source='UI',
+        request=request
+    )
+
     return Response({'detail': 'Your password has been reset. You can now log in.'})

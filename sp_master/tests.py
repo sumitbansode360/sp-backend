@@ -9,13 +9,14 @@ from django.contrib.auth.models import Group
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import call_command, CommandError
 from django.test import override_settings
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APITestCase
 
 from .models import Branch, SalesPerson
+from .audit import AuditLog, mask_sensitive_data, log_action
 
 User = get_user_model()
 MEDIA = tempfile.mkdtemp()
@@ -51,7 +52,7 @@ class SPTests(APITestCase):
             "email_id": f"sp{n}@example.com", "pan_number": "abcde1234f",
             "aadhaar_number": f"12345678901{n}", "effective_date": today.isoformat(),
             "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
-            "branches": ["Pune", "Mumbai"], **extra}
+            "branches": ["Pune", "Mumbai"], "current_working_branch": "Pune", **extra}
 
     def create(self, n=1, **extra):
         response = self.client.post(URL, self.payload(n, **extra), format="json")
@@ -172,3 +173,475 @@ class SPTests(APITestCase):
                 URL, self.payload(pan_card=image), format="multipart")
         self.assertEqual(response.status_code, 400, response.data)
         self.assertIn("pan_card", response.data)
+
+
+@override_settings(MEDIA_ROOT=MEDIA)
+class AuditLogTests(APITestCase):
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(MEDIA, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        cache.clear()
+        call_command("seed_groups_permissions", stdout=io.StringIO())
+        for name in ["Pune", "Mumbai"]:
+            Branch.objects.create(branch_name=name, branch_code=name.upper())
+        self.user = User.objects.create_user(
+            username="testuser", email="test@example.com", password="testpass123")
+        self.user.groups.set([Group.objects.get(name="Admin")])
+        self.client.force_authenticate(user=self.user)
+
+    def test_pan_masking(self):
+        """Test that PAN numbers are masked correctly (last 4 chars visible)."""
+        data = {'pan_number': 'ABCDE1234F'}
+        masked = mask_sensitive_data(data)
+        self.assertEqual(masked['pan_number'], 'XXXXXX234F')  # 6 X's + last 4
+
+    def test_aadhaar_masking(self):
+        """Test that Aadhaar numbers are masked correctly (last 4 chars visible)."""
+        data = {'aadhaar_number': '123456789012'}
+        masked = mask_sensitive_data(data)
+        self.assertEqual(masked['aadhaar_number'], 'XXXXXXXX9012')
+
+    def test_masking_with_null_values(self):
+        """Test that masking handles null values gracefully."""
+        data = {'pan_number': None, 'aadhaar_number': None}
+        masked = mask_sensitive_data(data)
+        self.assertIsNone(masked['pan_number'])
+        self.assertIsNone(masked['aadhaar_number'])
+
+    def test_masking_with_empty_string(self):
+        """Test that masking handles empty strings."""
+        data = {'pan_number': '', 'aadhaar_number': ''}
+        masked = mask_sensitive_data(data)
+        self.assertEqual(masked['pan_number'], '')
+        self.assertEqual(masked['aadhaar_number'], '')
+
+    def test_masking_with_nested_dict(self):
+        """Test that masking works with nested dictionaries."""
+        data = {'nested': {'pan_number': 'ABCDE1234F', 'other': 'value'}}
+        masked = mask_sensitive_data(data)
+        self.assertEqual(masked['nested']['pan_number'], 'XXXXXX234F')
+        self.assertEqual(masked['nested']['other'], 'value')
+
+    def test_log_action_creates_audit_entry(self):
+        """Test that log_action creates an audit log entry."""
+        log_action(
+            actor=self.user,
+            action='CREATE',
+            entity_type='TestEntity',
+            entity_id='test-123',
+            old_values=None,
+            new_values={'name': 'Test', 'value': 123},
+            source='UI'
+        )
+        logs = AuditLog.objects.filter(entity_id='test-123')
+        self.assertEqual(logs.count(), 1)
+        log = logs.first()
+        self.assertEqual(log.action, 'CREATE')
+        self.assertEqual(log.entity_type, 'TestEntity')
+        self.assertEqual(log.actor, self.user)
+        self.assertIsNone(log.old_values)
+        self.assertIsNotNone(log.new_values)
+
+    def test_log_action_with_null_actor(self):
+        """Test that log_action works with null actor (system operations)."""
+        log_action(
+            actor=None,
+            action='SYNC',
+            entity_type='Branch',
+            entity_id='sync-123',
+            old_values=None,
+            new_values={'count': 10},
+            source='CAS_SYNC'
+        )
+        log = AuditLog.objects.get(entity_id='sync-123')
+        self.assertIsNone(log.actor)
+        self.assertEqual(log.source, 'CAS_SYNC')
+
+    def test_audit_log_is_immutable_via_api(self):
+        """Test that audit logs cannot be modified via API (read-only)."""
+        # Create an audit log
+        log_action(
+            actor=self.user,
+            action='CREATE',
+            entity_type='Test',
+            entity_id='test-1',
+            old_values=None,
+            new_values={'test': 'data'},
+            source='UI'
+        )
+        log = AuditLog.objects.first()
+
+        # Try to update via API - should fail
+        response = self.client.patch(f"/api/audit-logs/{log.id}/", {'action': 'UPDATE'})
+        self.assertEqual(response.status_code, 405)  # Method Not Allowed
+
+        # Try to delete via API - should fail
+        response = self.client.delete(f"/api/audit-logs/{log.id}/")
+        self.assertEqual(response.status_code, 405)  # Method Not Allowed
+
+        # Try to create via API - should fail
+        response = self.client.post("/api/audit-logs/", {'action': 'CREATE'})
+        self.assertEqual(response.status_code, 405)  # Method Not Allowed
+
+    def test_create_salesperson_logs_audit(self):
+        """Test that creating a salesperson logs the action."""
+        today = timezone.localdate()
+        payload = {
+            "sp_unique_id": "SP001", "first_name": "John", "last_name": "Doe",
+            "irdai_urn": "URN001", "mobile_number": "9000000001",
+            "email_id": "john@example.com", "pan_number": "ABCDE1234F",
+            "aadhaar_number": "123456789012", "effective_date": today.isoformat(),
+            "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
+            "branches": ["Pune"],
+            "current_working_branch": "Pune"
+        }
+        response = self.client.post(URL, payload, format="json")
+        self.assertEqual(response.status_code, 201)
+        sp_id = response.data["id"]
+
+        # Verify audit log was created for SP
+        sp_logs = AuditLog.objects.filter(entity_type='SalesPerson', entity_id=sp_id, action='CREATE')
+        self.assertEqual(sp_logs.count(), 1)
+        sp_log = sp_logs.first()
+        self.assertIsNone(sp_log.old_values)
+        self.assertIsNotNone(sp_log.new_values)
+        self.assertEqual(sp_log.actor, self.user)
+
+        # Verify audit log was created for branch mapping
+        mapping_logs = AuditLog.objects.filter(entity_type='BranchMapping', action='CREATE')
+        self.assertGreater(mapping_logs.count(), 0)
+
+    def test_update_salesperson_logs_old_new_values(self):
+        """Test that updating a salesperson logs old and new values."""
+        today = timezone.localdate()
+        payload = {
+            "sp_unique_id": "SP002", "first_name": "Jane", "last_name": "Smith",
+            "irdai_urn": "URN002", "mobile_number": "9000000002",
+            "email_id": "jane@example.com", "pan_number": "ABCDE1234F",
+            "aadhaar_number": "123456789012", "effective_date": today.isoformat(),
+            "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
+            "branches": ["Pune"],
+            "current_working_branch": "Pune"
+        }
+        response = self.client.post(URL, payload, format="json")
+        sp_id = response.data["id"]
+
+        # Update the salesperson
+        update_response = self.client.patch(
+            f"{URL}{sp_id}/",
+            {"first_name": "Jane Updated", "status": "Inactive"},
+            format="json"
+        )
+        self.assertEqual(update_response.status_code, 200)
+
+        # Verify audit log with old and new values
+        logs = AuditLog.objects.filter(entity_type='SalesPerson', entity_id=sp_id, action='UPDATE')
+        self.assertEqual(logs.count(), 1)
+        log = logs.first()
+        self.assertIsNotNone(log.old_values)
+        self.assertIsNotNone(log.new_values)
+        self.assertIn('first_name', log.old_values)
+        self.assertIn('first_name', log.new_values)
+
+    def test_delete_salesperson_logs_audit(self):
+        """Test that deleting a salesperson logs the action."""
+        today = timezone.localdate()
+        payload = {
+            "sp_unique_id": "SP003", "first_name": "Bob", "last_name": "Jones",
+            "irdai_urn": "URN003", "mobile_number": "9000000003",
+            "email_id": "bob@example.com", "pan_number": "ABCDE1234F",
+            "aadhaar_number": "123456789012", "effective_date": today.isoformat(),
+            "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
+            "branches": ["Pune"],
+            "current_working_branch": "Pune"
+        }
+        response = self.client.post(URL, payload, format="json")
+        sp_id = response.data["id"]
+
+        # Delete the salesperson
+        delete_response = self.client.delete(f"{URL}{sp_id}/")
+        self.assertEqual(delete_response.status_code, 200)
+
+        # Verify audit log for deletion
+        logs = AuditLog.objects.filter(entity_type='SalesPerson', entity_id=sp_id, action='DELETE')
+        self.assertEqual(logs.count(), 1)
+        log = logs.first()
+        self.assertIsNotNone(log.old_values)
+        self.assertIsNone(log.new_values)
+
+    def test_add_branch_logs_audit(self):
+        """Test that adding a branch logs the action."""
+        today = timezone.localdate()
+        payload = {
+            "sp_unique_id": "SP004", "first_name": "Alice", "last_name": "Brown",
+            "irdai_urn": "URN004", "mobile_number": "9000000004",
+            "email_id": "alice@example.com", "pan_number": "ABCDE1234F",
+            "aadhaar_number": "123456789012", "effective_date": today.isoformat(),
+            "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
+            "branches": ["Pune"],
+            "current_working_branch": "Pune"
+        }
+        response = self.client.post(URL, payload, format="json")
+        sp_id = response.data["id"]
+
+        # Add a branch
+        add_response = self.client.post(
+            f"{URL}{sp_id}/add_branch/",
+            {"branch_name": "Mumbai"},
+            format="json"
+        )
+        self.assertEqual(add_response.status_code, 201)
+
+        # Verify audit log for branch addition
+        logs = AuditLog.objects.filter(entity_type='BranchMapping', action='CREATE')
+        self.assertGreater(logs.count(), 1)  # At least initial + new
+
+    def test_remove_branch_logs_audit(self):
+        """Test that removing a branch logs the action."""
+        today = timezone.localdate()
+        payload = {
+            "sp_unique_id": "SP005", "first_name": "Charlie", "last_name": "Davis",
+            "irdai_urn": "URN005", "mobile_number": "9000000005",
+            "email_id": "charlie@example.com", "pan_number": "ABCDE1234F",
+            "aadhaar_number": "123456789012", "effective_date": today.isoformat(),
+            "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
+            "branches": ["Pune", "Mumbai"],
+            "current_working_branch": "Pune"
+        }
+        response = self.client.post(URL, payload, format="json")
+        sp_id = response.data["id"]
+
+        # Remove a branch
+        remove_response = self.client.post(
+            f"{URL}{sp_id}/remove_branch/",
+            {"branch_name": "Mumbai"},
+            format="json"
+        )
+        self.assertEqual(remove_response.status_code, 200)
+
+        # Verify audit log for branch removal (UPDATE action with end date)
+        logs = AuditLog.objects.filter(entity_type='BranchMapping', action='UPDATE')
+        self.assertGreater(logs.count(), 0)
+
+    def test_audit_log_api_accessible_to_all_authenticated(self):
+        """Test that all authenticated users can access audit logs."""
+        # Create a viewer user
+        viewer = User.objects.create_user(
+            username="viewer", email="viewer@example.com", password="testpass123")
+        viewer.groups.set([Group.objects.get(name="Viewer")])
+
+        # Create an audit log
+        log_action(
+            actor=self.user,
+            action='CREATE',
+            entity_type='Test',
+            entity_id='test-2',
+            old_values=None,
+            new_values={'test': 'data'},
+            source='UI'
+        )
+
+        # Viewer should be able to access audit logs
+        self.client.force_authenticate(user=viewer)
+        response = self.client.get("/api/audit-logs/")
+        self.assertEqual(response.status_code, 200)
+        # Response is paginated, check that results exist
+        self.assertGreater(len(response.data['results']), 0)
+
+    def test_audit_log_api_requires_authentication(self):
+        """Test that unauthenticated users cannot access audit logs."""
+        self.client.force_authenticate(user=None)
+        response = self.client.get("/api/audit-logs/")
+        self.assertEqual(response.status_code, 401)
+
+    def test_audit_log_filters(self):
+        """Test that audit log filters work correctly."""
+        # Create multiple audit logs
+        log_action(actor=self.user, action='CREATE', entity_type='SalesPerson', entity_id='1', old_values=None, new_values={'a': 1}, source='UI')
+        log_action(actor=self.user, action='UPDATE', entity_type='Branch', entity_id='2', old_values={'a': 1}, new_values={'a': 2}, source='UI')
+        log_action(actor=None, action='SYNC', entity_type='Branch', entity_id='3', old_values=None, new_values={'count': 5}, source='CAS_SYNC')
+
+        # Filter by action
+        response = self.client.get("/api/audit-logs/?action=CREATE")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['results']), 1)
+
+        # Filter by entity_type
+        response = self.client.get("/api/audit-logs/?entity_type=Branch")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['results']), 2)
+
+        # Filter by source
+        response = self.client.get("/api/audit-logs/?source=CAS_SYNC")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['results']), 1)
+
+    def test_audit_log_search(self):
+        """Test that audit log search works correctly."""
+        # Create audit logs
+        log_action(actor=self.user, action='CREATE', entity_type='SalesPerson', entity_id='search-test-123', old_values=None, new_values={'a': 1}, source='UI')
+
+        # Search by entity ID
+        response = self.client.get("/api/audit-logs/?search=search-test-123")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['results']), 1)
+
+        # Search by actor email
+        response = self.client.get("/api/audit-logs/?search=test@example.com")
+        self.assertEqual(response.status_code, 200)
+        self.assertGreater(len(response.data['results']), 0)
+
+    def test_cleanup_audit_logs_dry_run(self):
+        """Test that cleanup command with --dry-run doesn't delete anything."""
+        # Create old audit log
+        old_date = timezone.now() - timedelta(days=400)
+        old_log = AuditLog.objects.create(
+            actor=self.user,
+            action='CREATE',
+            entity_type='Test',
+            entity_id='old-123',
+            old_values=None,
+            new_values={'test': 'old'},
+            source='UI'
+        )
+        old_log.timestamp = old_date
+        old_log.save()
+
+        # Create recent audit log
+        AuditLog.objects.create(
+            actor=self.user,
+            action='CREATE',
+            entity_type='Test',
+            entity_id='recent-123',
+            old_values=None,
+            new_values={'test': 'recent'},
+            source='UI'
+        )
+
+        initial_count = AuditLog.objects.count()
+
+        # Run cleanup with --dry-run
+        with override_settings(AUDIT_LOG_RETENTION_ENABLED=True, AUDIT_LOG_RETENTION_DAYS=365):
+            out = io.StringIO()
+            call_command('cleanup_audit_logs', '--dry-run', stdout=out)
+
+        # Count should not change
+        self.assertEqual(AuditLog.objects.count(), initial_count)
+
+    def test_cleanup_audit_logs_with_override(self):
+        """Test that cleanup command with --days override works."""
+        # Create audit log with different ages
+        recent_date = timezone.now() - timedelta(days=10)
+        old_date = timezone.now() - timedelta(days=40)
+
+        recent_log = AuditLog.objects.create(
+            actor=self.user,
+            action='CREATE',
+            entity_type='Test',
+            entity_id='recent-456',
+            old_values=None,
+            new_values={'test': 'recent'},
+            source='UI'
+        )
+        recent_log.timestamp = recent_date
+        recent_log.save()
+
+        old_log = AuditLog.objects.create(
+            actor=self.user,
+            action='CREATE',
+            entity_type='Test',
+            entity_id='old-456',
+            old_values=None,
+            new_values={'test': 'old'},
+            source='UI'
+        )
+        old_log.timestamp = old_date
+        old_log.save()
+
+        initial_count = AuditLog.objects.count()
+
+        # Run cleanup with --days 30 (should delete old log but not recent)
+        out = io.StringIO()
+        call_command('cleanup_audit_logs', '--days=30', '--no-input', stdout=out)
+
+        # Should have deleted the old log
+        self.assertEqual(AuditLog.objects.count(), initial_count - 1)
+        self.assertFalse(AuditLog.objects.filter(entity_id='old-456').exists())
+        self.assertTrue(AuditLog.objects.filter(entity_id='recent-456').exists())
+
+    def test_cleanup_audit_logs_disabled_by_default(self):
+        """Test that cleanup is disabled by default."""
+        # Create old audit log
+        old_date = timezone.now() - timedelta(days=400)
+        old_log = AuditLog.objects.create(
+            actor=self.user,
+            action='CREATE',
+            entity_type='Test',
+            entity_id='disabled-123',
+            old_values=None,
+            new_values={'test': 'old'},
+            source='UI'
+        )
+        old_log.timestamp = old_date
+        old_log.save()
+
+        initial_count = AuditLog.objects.count()
+
+        # Run cleanup without enabling it
+        out = io.StringIO()
+        call_command('cleanup_audit_logs', stdout=out)
+
+        # Count should not change (disabled by default)
+        self.assertEqual(AuditLog.objects.count(), initial_count)
+
+    def test_sensitive_data_masked_in_audit_log(self):
+        """Test that PAN and Aadhaar are masked in audit log old/new values."""
+        # Create salesperson with PAN and Aadhaar
+        today = timezone.localdate()
+        payload = {
+            "sp_unique_id": "SP006", "first_name": "Test", "last_name": "User",
+            "irdai_urn": "URN006", "mobile_number": "9000000006",
+            "email_id": "test@example.com", "pan_number": "ABCDE1234F",
+            "aadhaar_number": "123456789012", "effective_date": today.isoformat(),
+            "certificate_expiry_date": (today + timedelta(days=90)).isoformat(),
+            "branches": ["Pune"],
+            "current_working_branch": "Pune"
+        }
+        response = self.client.post(URL, payload, format="json")
+        self.assertEqual(response.status_code, 201)
+
+        # Check audit log - PAN and Aadhaar should be masked
+        logs = AuditLog.objects.filter(entity_type='SalesPerson', action='CREATE')
+        self.assertGreater(logs.count(), 0)
+        log = logs.first()
+
+        if log.new_values and 'pan_number' in log.new_values:
+            self.assertTrue(log.new_values['pan_number'].startswith('X'))
+            self.assertTrue(log.new_values['pan_number'].endswith('1234F'))
+
+        if log.new_values and 'aadhaar_number' in log.new_values:
+            self.assertTrue(log.new_values['aadhaar_number'].startswith('X'))
+            self.assertTrue(log.new_values['aadhaar_number'].endswith('9012'))
+
+    def test_transaction_rollback_removes_audit_log(self):
+        """Test that if a transaction fails, no audit log remains."""
+        initial_log_count = AuditLog.objects.count()
+
+        # Try to create salesperson with invalid data (should fail)
+        today = timezone.localdate()
+        invalid_payload = {
+            "sp_unique_id": "SP007", "first_name": "Test", "last_name": "User",
+            "irdai_urn": "URN007", "mobile_number": "9000000007",
+            "email_id": "test@example.com", "pan_number": "ABCDE1234F",
+            "aadhaar_number": "123456789012", "effective_date": today.isoformat(),
+            "certificate_expiry_date": (today - timedelta(days=10)).isoformat(),  # Invalid: past date
+            "branches": ["Pune"]
+        }
+        response = self.client.post(URL, invalid_payload, format="json")
+        self.assertEqual(response.status_code, 400)
+
+        # Audit log count should not have increased
+        self.assertEqual(AuditLog.objects.count(), initial_log_count)

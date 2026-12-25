@@ -6,6 +6,7 @@ from django.utils import timezone
 import oracledb
 
 from sp_master.models import Branch
+from sp_master.audit import log_action
 
 
 class Command(BaseCommand):
@@ -159,4 +160,23 @@ class Command(BaseCommand):
         self.stdout.write(f"Updated: {stats['updated']}")
         self.stdout.write(f"Reactivated: {stats['reactivated']}")
         self.stdout.write(f"Deactivated: {stats['deactivated']}")
+
+        # Log the sync operation
+        if not dry_run:
+            log_action(
+                actor=None,
+                action='SYNC',
+                entity_type='Branch',
+                entity_id='CAS_SYNC',
+                old_values=None,
+                new_values={
+                    'fetched': len(cas_branch_dict_list),
+                    'created': stats['created'],
+                    'updated': stats['updated'],
+                    'reactivated': stats['reactivated'],
+                    'deactivated': stats['deactivated'],
+                },
+                source='CAS_SYNC'
+            )
+
         self.stdout.write(self.style.SUCCESS("Sync completed successfully"))

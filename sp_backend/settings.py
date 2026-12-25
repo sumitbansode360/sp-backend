@@ -211,3 +211,7 @@ CAS_BRANCH_SYNC_QUERY = os.environ.get(
     'CAS_BRANCH_SYNC_QUERY',
     'SELECT branch_id, branch_code, branch_name FROM Cas.branch_data'
 )
+
+# Audit Log Settings
+AUDIT_LOG_RETENTION_DAYS = 365  # 1 year (disabled by default, configurable)
+AUDIT_LOG_RETENTION_ENABLED = False  # Set to True to enable automatic cleanup

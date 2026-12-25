@@ -102,10 +102,10 @@ class SalesPersonViewSet(viewsets.ModelViewSet):
         return SalesPersonWriteSerializer
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        serializer.save(user=self.request.user, request=self.request)
 
     def perform_update(self, serializer):
-        serializer.save(user=self.request.user)
+        serializer.save(user=self.request.user, request=self.request)
 
     def destroy(self, request, *args, **kwargs):
         self.get_object().delete(user=request.user)
@@ -121,7 +121,7 @@ class SalesPersonViewSet(viewsets.ModelViewSet):
     def _change_branch(self, request, service, message, code):
         serializer = BranchNameSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        service(self.get_object(), serializer.validated_data["branch_name"], request.user)
+        service(self.get_object(), serializer.validated_data["branch_name"], request.user, request)
         return Response({"detail": message}, status=code)
 
     @doc("Sales Persons", "Map a branch", request=BranchNameSerializer,
