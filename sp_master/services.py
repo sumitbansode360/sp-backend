@@ -3,7 +3,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from .audit import log_action, model_to_dict
+from .audit import log_action, model_to_dict, model_to_dict_for_audit, format_value_for_audit
 from .models import Branch, BranchMapping, SalesPerson
 
 
@@ -37,7 +37,7 @@ def map_branch(salesperson, branch, user):
 
 def active_mappings(salesperson):
     return salesperson.branch_mappings.filter(
-        status=BranchMapping.Status.ACTIVE).select_related("branch")
+        status=BranchMapping.Status.ACTIVE).select_related("branch", "salesperson")
 
 
 @transaction.atomic
@@ -46,19 +46,15 @@ def create_salesperson(data, user, request=None):
     salesperson = SalesPerson.objects.create(**data, created_by=user, updated_by=user)
 
     # Log SP creation (old_values is null for CREATE)
+    # Capture all fields that were created
+    new_values = model_to_dict_for_audit(salesperson)
     log_action(
         actor=user,
         action='CREATE',
         entity_type='SalesPerson',
         entity_id=str(salesperson.id),
         old_values=None,
-        new_values={
-            'id': str(salesperson.id),
-            'sp_unique_id': salesperson.sp_unique_id,
-            'first_name': salesperson.first_name,
-            'last_name': salesperson.last_name,
-            'status': salesperson.status,
-        },
+        new_values=new_values,
         source='UI',
         request=request
     )
@@ -73,13 +69,7 @@ def create_salesperson(data, user, request=None):
             entity_type='BranchMapping',
             entity_id=str(mapping.id),
             old_values=None,
-            new_values={
-                'salesperson': str(salesperson.id),
-                'branch': str(branch.id),
-                'branch_name': branch.branch_name,
-                'effective_from': str(mapping.effective_from),
-                'status': mapping.status,
-            },
+            new_values=model_to_dict_for_audit(mapping),
             source='UI',
             request=request
         )
@@ -90,31 +80,30 @@ def create_salesperson(data, user, request=None):
 def update_salesperson(salesperson, data, user, request=None):
     salesperson = lock(salesperson)
 
-    # Capture old state before update
-    old_values = {
-        'id': str(salesperson.id),
-        'sp_unique_id': salesperson.sp_unique_id,
-        'first_name': salesperson.first_name,
-        'last_name': salesperson.last_name,
-        'status': salesperson.status,
-    }
-
+    # Pop branches before capturing old values (it's not a model field)
     names = data.pop("branches", None)
+
+    # Capture old values ONLY for fields being updated (excluding non-model fields)
+    old_values = {}
+    for field in data.keys():
+        # Skip fields that don't exist on the model
+        if not hasattr(salesperson, field):
+            continue
+        value = getattr(salesperson, field)
+        old_values[field] = format_value_for_audit(field, value, salesperson)
+
     for field, value in data.items():
         setattr(salesperson, field, value)
     salesperson.updated_by = user
     salesperson.save()
 
-    # Capture new state after update
-    new_values = {
-        'id': str(salesperson.id),
-        'sp_unique_id': salesperson.sp_unique_id,
-        'first_name': salesperson.first_name,
-        'last_name': salesperson.last_name,
-        'status': salesperson.status,
-    }
+    # New values are exactly what was sent in the request (excluding branches)
+    # Convert to JSON-serializable format with readable labels
+    new_values = {}
+    for field, value in data.items():
+        new_values[field] = format_value_for_audit(field, value, salesperson)
 
-    # Log SP update with old and new values
+    # Log SP update with old and new values (only changed fields)
     log_action(
         actor=user,
         action='UPDATE',
@@ -129,7 +118,19 @@ def update_salesperson(salesperson, data, user, request=None):
     current = {m.branch.branch_name: m for m in active_mappings(salesperson)}
     if salesperson.status != SalesPerson.Status.ACTIVE:
         for mapping in current.values():
+            old_mapping_values = model_to_dict_for_audit(mapping)
             mapping.end(user)
+            new_mapping_values = model_to_dict_for_audit(mapping)
+            log_action(
+                actor=user,
+                action='UPDATE',
+                entity_type='BranchMapping',
+                entity_id=str(mapping.id),
+                old_values=old_mapping_values,
+                new_values=new_mapping_values,
+                source='UI',
+                request=request
+            )
         return salesperson
 
     if names is not None:
@@ -137,25 +138,10 @@ def update_salesperson(salesperson, data, user, request=None):
         for name, mapping in current.items():
             if name not in wanted:
                 # Log branch mapping end
-                old_mapping_values = {
-                    'id': str(mapping.id),
-                    'salesperson': str(mapping.salesperson.id),
-                    'branch': str(mapping.branch.id),
-                    'branch_name': mapping.branch.branch_name,
-                    'effective_from': str(mapping.effective_from),
-                    'effective_to': str(mapping.effective_to) if mapping.effective_to else None,
-                    'status': mapping.status,
-                }
+                # Ensure foreign keys are loaded by refreshing from DB
+                old_mapping_values = model_to_dict_for_audit(mapping)
                 mapping.end(user)
-                new_mapping_values = {
-                    'id': str(mapping.id),
-                    'salesperson': str(mapping.salesperson.id),
-                    'branch': str(mapping.branch.id),
-                    'branch_name': mapping.branch.branch_name,
-                    'effective_from': str(mapping.effective_from),
-                    'effective_to': str(mapping.effective_to) if mapping.effective_to else None,
-                    'status': mapping.status,
-                }
+                new_mapping_values = model_to_dict_for_audit(mapping)
                 log_action(
                     actor=user,
                     action='UPDATE',
@@ -176,13 +162,7 @@ def update_salesperson(salesperson, data, user, request=None):
                     entity_type='BranchMapping',
                     entity_id=str(mapping.id),
                     old_values=None,
-                    new_values={
-                        'salesperson': str(salesperson.id),
-                        'branch': str(branch.id),
-                        'branch_name': branch.branch_name,
-                        'effective_from': str(mapping.effective_from),
-                        'status': mapping.status,
-                    },
+                    new_values=model_to_dict_for_audit(mapping),
                     source='UI',
                     request=request
                 )
@@ -210,13 +190,7 @@ def add_branch(salesperson, name, user, request=None):
         entity_type='BranchMapping',
         entity_id=str(mapping.id),
         old_values=None,
-        new_values={
-            'salesperson': str(salesperson.id),
-            'branch': str(branch.id),
-            'branch_name': branch.branch_name,
-            'effective_from': str(mapping.effective_from),
-            'status': mapping.status,
-        },
+        new_values=model_to_dict(mapping),
         source='UI',
         request=request
     )
@@ -233,9 +207,9 @@ def remove_branch(salesperson, name, user, request=None):
             {"detail": "An Active SP needs at least one branch. Change the status instead."})
 
     # Capture old state before ending
-    old_values = model_to_dict(mapping)
+    old_values = model_to_dict_for_audit(mapping)
     mapping.end(user)
-    new_values = model_to_dict(mapping)
+    new_values = model_to_dict_for_audit(mapping)
 
     # Log branch mapping end
     log_action(

@@ -125,25 +125,30 @@ class SalesPerson(models.Model):
     @transaction.atomic
     def delete(self, *args, user=None, **kwargs):
         """Soft delete. Uses update() so an expired certificate cannot block it."""
+        # Import here to avoid circular dependency
+        from .audit import log_action, model_to_dict_for_audit
+
         # Capture old state before deletion
-        old_values = {
-            'id': str(self.id),
-            'sp_unique_id': self.sp_unique_id,
-            'first_name': self.first_name,
-            'last_name': self.last_name,
-            'status': self.status,
-            'is_deleted': self.is_deleted,
-        }
+        old_values = model_to_dict_for_audit(self)
 
         for mapping in self.branch_mappings.filter(status="Active"):
+            old_mapping_values = model_to_dict_for_audit(mapping)
             mapping.end(user)
+            new_mapping_values = model_to_dict_for_audit(mapping)
+            log_action(
+                actor=user,
+                action='UPDATE',
+                entity_type='BranchMapping',
+                entity_id=str(mapping.id),
+                old_values=old_mapping_values,
+                new_values=new_mapping_values,
+                source='UI'
+            )
         SalesPerson.objects.filter(pk=self.pk).update(
             is_deleted=True, updated_by=user, updated_at=timezone.now())
         self.is_deleted = True
 
         # Log deletion (new_values is null for DELETE)
-        # Import here to avoid circular dependency
-        from .audit import log_action
         log_action(
             actor=user,
             action='DELETE',
@@ -192,43 +197,8 @@ class BranchMapping(models.Model):
         return f"{self.salesperson.sp_unique_id} - {self.branch.branch_name}"
 
     def end(self, user=None):
-        # Capture old state before ending
-        old_values = {
-            'id': str(self.id),
-            'salesperson': str(self.salesperson.id),
-            'branch': str(self.branch.id),
-            'branch_name': self.branch.branch_name,
-            'effective_from': str(self.effective_from),
-            'effective_to': str(self.effective_to) if self.effective_to else None,
-            'status': self.status,
-        }
-
         today = timezone.localdate()
         BranchMapping.objects.filter(pk=self.pk).update(
             status=self.Status.INACTIVE, effective_to=max(today, self.effective_from),
             updated_by=user, updated_at=timezone.now())
-
-        # Refresh to get updated values
         self.refresh_from_db()
-        new_values = {
-            'id': str(self.id),
-            'salesperson': str(self.salesperson.id),
-            'branch': str(self.branch.id),
-            'branch_name': self.branch.branch_name,
-            'effective_from': str(self.effective_from),
-            'effective_to': str(self.effective_to) if self.effective_to else None,
-            'status': self.status,
-        }
-
-        # Log the end operation
-        # Import here to avoid circular dependency
-        from .audit import log_action
-        log_action(
-            actor=user,
-            action='UPDATE',
-            entity_type='BranchMapping',
-            entity_id=str(self.id),
-            old_values=old_values,
-            new_values=new_values,
-            source='UI'
-        )

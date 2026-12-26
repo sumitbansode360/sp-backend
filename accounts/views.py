@@ -36,22 +36,29 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
 
     def post(self, request, *args, **kwargs):
+        # Get user from credentials before calling super().post()
+        from django.contrib.auth import authenticate
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        
+        username = request.data.get('username')
+        password = request.data.get('password')
+        user = authenticate(request=request, username=username, password=password)
+        
         response = super().post(request, *args, **kwargs)
-        if response.status_code == 200:
+        if response.status_code == 200 and user:
             # Log successful login
             from sp_master.audit import log_action
-            user = request.user if hasattr(request, 'user') else None
-            if user and user.is_authenticated:
-                log_action(
-                    actor=user,
-                    action='LOGIN',
-                    entity_type='User',
-                    entity_id=str(user.id),
-                    old_values=None,
-                    new_values={'email': user.email},
-                    source='UI',
-                    request=request
-                )
+            log_action(
+                actor=user,
+                action='LOGIN',
+                entity_type='User',
+                entity_id=str(user.id),
+                old_values=None,
+                new_values={'email': user.email},
+                source='UI',
+                request=request
+            )
         return response
 
 
