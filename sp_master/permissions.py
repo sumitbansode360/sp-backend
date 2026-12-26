@@ -17,4 +17,7 @@ class ActionPermission(BasePermission):
             required = required.get("GET" if request.method == "HEAD" else request.method)
         if request.method == "OPTIONS":
             return True
-        return bool(required) and request.user.has_perm(required)
+        # If required is None, allow all authenticated users
+        if required is None:
+            return True
+        return request.user.has_perm(required)

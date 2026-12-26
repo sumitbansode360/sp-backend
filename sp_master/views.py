@@ -1,3 +1,6 @@
+import io
+import os
+from django.db import IntegrityError
 from django.http import FileResponse, Http404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.types import OpenApiTypes
@@ -10,6 +13,10 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from . import services
+from .bulk_import import (
+    check_database_duplicates, bulk_import_salespersons, generate_error_workbook,
+    parse_workbook, validate_row, validate_workbook, WorkbookValidationError,
+    FileValidationError)
 from .filters import BranchFilter, SalesPersonFilter
 from .models import Branch, SalesPerson
 from .permissions import ActionPermission
@@ -82,6 +89,8 @@ class SalesPersonViewSet(viewsets.ModelViewSet):
         "destroy": "sp_master.delete_salesperson",
         "add_branch": CHANGE, "remove_branch": CHANGE,
         "pan_card": {"GET": "sp_master.view_pan_card", "PUT": CHANGE},
+        "bulk_template": None,  # All authenticated users
+        "bulk_upload": None,  # All authenticated users
     }
     filter_backends = BACKENDS
     filterset_class = SalesPersonFilter
@@ -159,3 +168,125 @@ class SalesPersonViewSet(viewsets.ModelViewSet):
         response = FileResponse(salesperson.pan_card.open("rb"))
         response["Cache-Control"] = "no-store"
         return response
+
+    @extend_schema(methods=["GET"], tags=["Sales Persons"], summary="Download bulk upload template",
+                   responses={(200, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"): OpenApiTypes.BINARY})
+    @action(detail=False, methods=["get"], url_path="bulk-template")
+    def bulk_template(self, request):
+        """Download the Excel template for bulk upload."""
+        template_path = os.path.join(
+            os.path.dirname(__file__),
+            "templates",
+            "SP_Bulk_Upload_Template.xlsx"
+        )
+
+        if not os.path.exists(template_path):
+            return Response(
+                {"detail": "Template file not found on server."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        response = FileResponse(
+            open(template_path, "rb"),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        response["Content-Disposition"] = 'attachment; filename="SP_Bulk_Upload_Template.xlsx"'
+        return response
+
+    @extend_schema(methods=["POST"], tags=["Sales Persons"], summary="Bulk upload sales persons from Excel",
+                   request={"multipart/form-data": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}}}},
+                   responses={
+                       201: {"type": "object", "properties": {"success": {"type": "boolean"}, "message": {"type": "string"}, "total_rows": {"type": "integer"}, "created_count": {"type": "integer"}}},
+                       400: {"type": "object", "properties": {"detail": {"type": "string"}}},
+                       422: {"description": "Validation errors - XLSX file with error column"},
+                       500: {"type": "object", "properties": {"detail": {"type": "string"}}}
+                   })
+    @action(detail=False, methods=["post"], url_path="bulk-upload")
+    def bulk_upload(self, request):
+        """Bulk upload sales persons from an Excel file."""
+        if "file" not in request.FILES:
+            return Response(
+                {"detail": "No file provided. Please upload an Excel file."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        uploaded_file = request.FILES["file"]
+
+        try:
+            # Validate file (returns file object at beginning)
+            validate_workbook(uploaded_file)
+
+            # Parse workbook
+            rows_data, _ = parse_workbook(uploaded_file)
+
+            # Validate all rows
+            seen_values = {
+                "sp_unique_id": {},
+                "irdai_urn": {},
+                "email_id": {},
+                "mobile_number": {},
+                "aadhaar_number": {},
+                "pan_number": {},
+            }
+            row_errors = {}
+            valid_rows = []
+
+            for row_info in rows_data:
+                row_number = row_info["row_number"]
+                row_data = row_info["data"]
+
+                # Validate row
+                errors = validate_row(row_data, row_number, seen_values)
+
+                # Check database duplicates
+                db_errors = check_database_duplicates(row_data)
+                errors.extend(db_errors)
+
+                if errors:
+                    row_errors[row_number] = errors
+                else:
+                    valid_rows.append(row_data)
+
+            # If there are validation errors, return error workbook
+            if row_errors:
+                uploaded_file.seek(0)
+                error_workbook_content = generate_error_workbook(uploaded_file, row_errors)
+
+                response = FileResponse(
+                    io.BytesIO(error_workbook_content),
+                    content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    status=status.HTTP_422_UNPROCESSABLE_ENTITY
+                )
+                response["Content-Disposition"] = 'attachment; filename="SP_Bulk_Upload_Errors.xlsx"'
+                return response
+
+            # All rows valid - bulk import
+            result = bulk_import_salespersons(valid_rows, request.user)
+
+            return Response({
+                "success": True,
+                "message": "Sales Persons imported successfully.",
+                "total_rows": result["total_rows"],
+                "created_count": result["created_count"]
+            }, status=status.HTTP_201_CREATED)
+
+        except FileValidationError as e:
+            return Response(
+                {"detail": str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except WorkbookValidationError as e:
+            return Response(
+                {"detail": str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except IntegrityError:
+            return Response(
+                {"detail": "Database error: Duplicate data detected. Please check your data and try again."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+        except Exception:
+            return Response(
+                {"detail": "An unexpected error occurred during bulk upload."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
