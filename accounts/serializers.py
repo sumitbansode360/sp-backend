@@ -23,7 +23,7 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         # Add custom claims
         token['user_id'] = user.id
-        token['username'] = user.username
+        token['username'] = user.email
         token['email'] = user.email
 
         # Add groups
@@ -45,6 +45,7 @@ class UserSerializer(serializers.ModelSerializer):
     """
     Serializer for User model.
     """
+    username = serializers.EmailField(source='email', read_only=True)
     groups = serializers.SerializerMethodField()
     user_permissions = serializers.SerializerMethodField()
 

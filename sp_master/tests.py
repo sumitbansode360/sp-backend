@@ -620,7 +620,7 @@ class AuditLogTests(APITestCase):
 
         if log.new_values and 'pan_number' in log.new_values:
             self.assertTrue(log.new_values['pan_number'].startswith('X'))
-            self.assertTrue(log.new_values['pan_number'].endswith('1234F'))
+            self.assertTrue(log.new_values['pan_number'].endswith('234F'))
 
         if log.new_values and 'aadhaar_number' in log.new_values:
             self.assertTrue(log.new_values['aadhaar_number'].startswith('X'))

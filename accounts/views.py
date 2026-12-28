@@ -29,26 +29,37 @@ class PasswordResetThrottle(AnonRateThrottle):
     description='Authenticate user and return access and refresh tokens. Include username and password in request body.',
     responses={200: CustomTokenObtainPairSerializer},
 )
+
+@extend_schema(
+    tags=['Authentication'],
+    summary='Obtain JWT token pair',
+    description='Authenticate user using email and password and return access and refresh tokens.',
+    responses={200: CustomTokenObtainPairSerializer},
+)
 class CustomTokenObtainPairView(TokenObtainPairView):
     """
-    Custom token obtain view that uses our custom serializer with groups and permissions.
+    Authenticate users using email and password.
     """
+
     serializer_class = CustomTokenObtainPairSerializer
 
     def post(self, request, *args, **kwargs):
-        # Get user from credentials before calling super().post()
         from django.contrib.auth import authenticate
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        
-        username = request.data.get('username')
-        password = request.data.get('password')
-        user = authenticate(request=request, username=username, password=password)
-        
+
+        email = request.data.get("email")
+        password = request.data.get("password")
+
+        user = authenticate(
+            request=request,
+            email=email,
+            password=password
+        )
+
         response = super().post(request, *args, **kwargs)
+
         if response.status_code == 200 and user:
-            # Log successful login
             from sp_master.audit import log_action
+
             log_action(
                 actor=user,
                 action='LOGIN',
@@ -59,7 +70,9 @@ class CustomTokenObtainPairView(TokenObtainPairView):
                 source='UI',
                 request=request
             )
+
         return response
+
 
 
 @extend_schema(
