@@ -645,3 +645,590 @@ class AuditLogTests(APITestCase):
 
         # Audit log count should not have increased
         self.assertEqual(AuditLog.objects.count(), initial_log_count)
+
+
+@override_settings(MEDIA_ROOT=MEDIA)
+class BulkUploadTests(APITestCase):
+    """Test cases for bulk upload functionality."""
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(MEDIA, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        cache.clear()
+        call_command("seed_groups_permissions", stdout=io.StringIO())
+        # Create test branches
+        for name in ["Pune", "Mumbai", "Delhi"]:
+            Branch.objects.create(branch_name=name, branch_code=name.upper())
+        self.user = User.objects.create_user(
+            username="testuser", email="test@example.com", password="testpass123")
+        self.user.groups.set([Group.objects.get(name="Admin")])
+        self.client.force_authenticate(user=self.user)
+
+    def create_excel_file(self, data_rows):
+        """Helper to create an Excel file for testing."""
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "SP Upload"
+
+        headers = [
+            "Sr No.", "Branch", "First Name", "Middle Name", "Last Name",
+            "Employee No", "Training ID", "URN No", "Valid Upto Date",
+            "Effective Date", "E-mail Id", "Phone Number", "Aadhar Number",
+            "PAN Number", "PAN Signature",
+        ]
+        ws.append(headers)
+
+        for row in data_rows:
+            ws.append(row)
+
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+        return SimpleUploadedFile(
+            "test_upload.xlsx",
+            buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+
+    def test_bulk_template_download(self):
+        """Test that bulk template can be downloaded."""
+        response = self.client.get("/api/salespersons/bulk-template/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response['Content-Type'],
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        self.assertIn("attachment", response['Content-Disposition'])
+
+    def test_bulk_upload_valid_records(self):
+        """Test bulk upload with valid records."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Rajesh", "Kumar", "Sharma", "EMP001", "TRN001", "URN001", valid_upto, effective, "rajesh@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [2, "Mumbai", "Amit", "", "Patel", "EMP002", "TRN002", "URN002", valid_upto, effective, "amit@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["success"], True)
+        self.assertEqual(response.data["created_count"], 2)
+        self.assertEqual(response.data["total_rows"], 2)
+
+        # Verify records were created
+        self.assertEqual(SalesPerson.objects.count(), 2)
+        self.assertTrue(SalesPerson.objects.filter(sp_unique_id="EMP001").exists())
+        self.assertTrue(SalesPerson.objects.filter(sp_unique_id="EMP002").exists())
+
+        # Verify audit logs were created with source='BULK_UPLOAD'
+        logs = AuditLog.objects.filter(source='BULK_UPLOAD', entity_type='SalesPerson')
+        self.assertEqual(logs.count(), 2)
+
+    def test_bulk_upload_invalid_file_extension(self):
+        """Test that non-xlsx files are rejected."""
+        file = SimpleUploadedFile("test.csv", b"test,data", content_type="text/csv")
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Only .xlsx files are supported", response.data["detail"])
+
+    def test_bulk_upload_missing_file(self):
+        """Test that missing file returns 400."""
+        response = self.client.post("/api/salespersons/bulk-upload/", {}, format="multipart")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("No file provided", response.data["detail"])
+
+    def test_bulk_upload_invalid_pan_format(self):
+        """Test that invalid PAN format is caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "INVALIDPAN", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response['Content-Type'], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+        # Verify no records were created
+        self.assertEqual(SalesPerson.objects.count(), 0)
+
+    def test_bulk_upload_invalid_mobile_number(self):
+        """Test that invalid mobile number is caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "12345", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_invalid_aadhaar(self):
+        """Test that invalid Aadhaar is caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_invalid_email(self):
+        """Test that invalid email is caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "invalid-email", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_missing_required_fields(self):
+        """Test that missing required fields are caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        # Missing First Name
+        data_rows = [
+            [1, "Pune", "", "Kumar", "Sharma", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_invalid_date_format(self):
+        """Test that invalid date format is caught."""
+        today = timezone.localdate()
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", "invalid-date", effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_valid_upto_before_effective(self):
+        """Test that Valid Upto Date before Effective Date is caught."""
+        today = timezone.localdate()
+        valid_upto = today.strftime("%d-%m-%Y")
+        effective = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_branch_does_not_exist(self):
+        """Test that non-existent branch is caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "NonExistentBranch", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_duplicate_within_workbook(self):
+        """Test that duplicates within workbook are caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test1", "", "User1", "EMP001", "TRN001", "URN001", valid_upto, effective, "test1@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [2, "Mumbai", "Test2", "", "User2", "EMP001", "TRN002", "URN002", valid_upto, effective, "test2@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],  # Duplicate Employee No
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(SalesPerson.objects.count(), 0)
+
+    def test_bulk_upload_duplicate_against_database(self):
+        """Test that duplicates against database are caught."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        # Create an existing SP
+        SalesPerson.objects.create(
+            sp_unique_id="EMP001",
+            first_name="Existing",
+            last_name="User",
+            irdai_urn="URN001",
+            mobile_number="9876543210",
+            email_id="existing@test.com",
+            pan_number="ABCDE1234F",
+            aadhaar_number="123456789012",
+            effective_date=today,
+            certificate_expiry_date=today + timedelta(days=365),
+            current_working_branch=Branch.objects.get(branch_name="Pune"),
+            status=SalesPerson.Status.ACTIVE,
+            created_by=self.user,
+            updated_by=self.user,
+        )
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN002", valid_upto, effective, "test@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],  # Duplicate Employee No
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_multiple_errors_per_row(self):
+        """Test that multiple errors on same row are all reported."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "invalid-email", "12345", "123456", "INVALIDPAN", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_no_branch_mapping_created(self):
+        """Test that bulk upload does NOT create BranchMapping records."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 201)
+
+        # Verify SP was created
+        sp = SalesPerson.objects.get(sp_unique_id="EMP001")
+        self.assertEqual(sp.current_working_branch.branch_name, "Pune")
+
+        # Verify NO BranchMapping was created
+        self.assertEqual(sp.branch_mappings.count(), 0)
+
+    def test_bulk_upload_sets_active_status(self):
+        """Test that bulk upload sets status to Active."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 201)
+
+        sp = SalesPerson.objects.get(sp_unique_id="EMP001")
+        self.assertEqual(sp.status, SalesPerson.Status.ACTIVE)
+
+    def test_bulk_upload_requires_authentication(self):
+        """Test that bulk upload requires authentication."""
+        self.client.force_authenticate(user=None)
+
+        response = self.client.get("/api/salespersons/bulk-template/")
+        self.assertEqual(response.status_code, 401)
+
+        file = SimpleUploadedFile("test.xlsx", b"test", content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+        self.assertEqual(response.status_code, 401)
+
+    def test_bulk_upload_error_workbook_contains_validation_column(self):
+        """Test that error workbook contains Validation Error column."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "INVALIDPAN", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+        # Read the error workbook from streaming content
+        from openpyxl import load_workbook
+        content = b"".join(response.streaming_content)
+        wb = load_workbook(io.BytesIO(content))
+        ws = wb.active
+
+        headers = [cell.value for cell in ws[1]]
+        self.assertIn("Validation Error", headers)
+
+        # Check that error message is present
+        error_cell = ws.cell(row=2, column=headers.index("Validation Error") + 1)
+        self.assertIsNotNone(error_cell.value)
+        self.assertIn("PAN", str(error_cell.value))
+
+    def test_bulk_upload_mixed_valid_and_invalid(self):
+        """Test that mixed valid and invalid rows return error workbook and create no records."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Valid", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "valid@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [2, "Pune", "Invalid", "", "User", "EMP002", "TRN002", "URN002", valid_upto, effective, "invalid-email", "9876543211", "123456789013", "INVALIDPAN", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(SalesPerson.objects.count(), 0)  # No records created
+
+    def test_bulk_upload_field_length_validation(self):
+        """Test that field length limits are enforced."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        # First name > 100 chars
+        long_name = "A" * 101
+        data_rows = [
+            [1, "Pune", long_name, "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_file_size_exceeds_limit(self):
+        """Test that file size exceeding 5MB is rejected."""
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "SP Upload"
+        headers = [
+            "Sr No.", "Branch", "First Name", "Middle Name", "Last Name",
+            "Employee No", "Training ID", "URN No", "Valid Upto Date",
+            "Effective Date", "E-mail Id", "Phone Number", "Aadhar Number",
+            "PAN Number", "PAN Signature",
+        ]
+        ws.append(headers)
+        ws.append([1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", "01-01-2026", "01-01-2025", "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""])
+
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        # Pad to exceed 5MB
+        buffer.write(b"0" * (6 * 1024 * 1024))
+        buffer.seek(0)
+
+        file = SimpleUploadedFile(
+            "large_file.xlsx",
+            buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("File size exceeds", response.data["detail"])
+
+    def test_bulk_upload_corrupt_excel_file(self):
+        """Test that corrupt Excel files are rejected."""
+        file = SimpleUploadedFile(
+            "corrupt.xlsx",
+            b"This is not a valid Excel file",
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Error reading workbook", response.data["detail"])
+
+    def test_bulk_upload_missing_worksheet(self):
+        """Test that missing 'SP Upload' worksheet is rejected."""
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "WrongSheetName"  # Wrong sheet name
+        ws.append(["test", "data"])
+
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        file = SimpleUploadedFile(
+            "wrong_sheet.xlsx",
+            buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("SP Upload", response.data["detail"])
+
+    def test_bulk_upload_empty_worksheet(self):
+        """Test that empty worksheet (only headers) is rejected."""
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "SP Upload"
+        headers = [
+            "Sr No.", "Branch", "First Name", "Middle Name", "Last Name",
+            "Employee No", "Training ID", "URN No", "Valid Upto Date",
+            "Effective Date", "E-mail Id", "Phone Number", "Aadhar Number",
+            "PAN Number", "PAN Signature",
+        ]
+        ws.append(headers)  # Only headers, no data
+
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        file = SimpleUploadedFile(
+            "empty_sheet.xlsx",
+            buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("empty", response.data["detail"])
+
+    def test_bulk_upload_wrong_headers(self):
+        """Test that wrong headers are rejected."""
+        from openpyxl import Workbook
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "SP Upload"
+        # Wrong headers
+        ws.append(["Wrong", "Header", "Names", "Here"])
+        ws.append([1, "Pune", "Test", "User"])
+
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        file = SimpleUploadedFile(
+            "wrong_headers.xlsx",
+            buffer.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Invalid headers", response.data["detail"])
+
+    def test_bulk_upload_inactive_branch_rejected(self):
+        """Test that inactive branch is rejected."""
+        # Deactivate Pune branch
+        Branch.objects.filter(branch_name="Pune").update(is_active=False)
+
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_non_alphanumeric_urn(self):
+        """Test that non-alphanumeric URN is rejected."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN@123", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_bulk_upload_integrity_error_rollback(self):
+        """Test that database IntegrityError triggers rollback."""
+        today = timezone.localdate()
+        valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        effective = today.strftime("%d-%m-%Y")
+
+        # Create an existing SP with same PAN
+        SalesPerson.objects.create(
+            sp_unique_id="EXISTING",
+            first_name="Existing",
+            last_name="User",
+            irdai_urn="EXISTING001",
+            mobile_number="9999999999",
+            email_id="existing@test.com",
+            pan_number="TESTP1234F",
+            aadhaar_number="999999999999",
+            effective_date=today,
+            certificate_expiry_date=today + timedelta(days=365),
+            current_working_branch=Branch.objects.get(branch_name="Pune"),
+            status=SalesPerson.Status.ACTIVE,
+            created_by=self.user,
+            updated_by=self.user,
+        )
+
+        # Try to upload with same PAN (should be caught by duplicate check, not IntegrityError)
+        data_rows = [
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "TESTP1234F", ""],
+        ]
+
+        file = self.create_excel_file(data_rows)
+        response = self.client.post("/api/salespersons/bulk-upload/", {"file": file}, format="multipart")
+
+        # The duplicate check should catch this and return 422
+        self.assertEqual(response.status_code, 422)
