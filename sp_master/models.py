@@ -13,6 +13,12 @@ def pan_card_path(instance, filename):
     return f"pan_cards/{uuid.uuid4().hex}.{extension}"
 
 
+def e_sign_path(instance, filename):
+    # Random name: never put an e-sign or SP name in a file path
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"e_signs/{uuid.uuid4().hex}.{extension}"
+
+
 def actor_field(related_name):
     return models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
@@ -73,6 +79,9 @@ class SalesPerson(models.Model):
     pan_card = models.FileField(
         "PAN card image", upload_to=pan_card_path, blank=True,
         validators=[FileExtensionValidator(["jpg", "jpeg", "png"])])
+    e_sign = models.FileField(
+        "E-sign image", upload_to=e_sign_path, blank=True,
+        validators=[FileExtensionValidator(["jpg", "jpeg", "png"])])
     training_id = models.CharField("Training ID", max_length=50, blank=True, null=True)
     current_working_branch = models.ForeignKey(
         Branch, on_delete=models.SET_NULL, null=True, blank=True,
@@ -87,7 +96,10 @@ class SalesPerson(models.Model):
     class Meta:
         db_table = "salesperson_master"
         ordering = ["-created_at"]
-        permissions = [("view_pan_card", "Can view PAN card images")]
+        permissions = [
+            ("view_pan_card", "Can view PAN card images"),
+            ("view_e_sign", "Can view e-sign images")
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["pan_number"],

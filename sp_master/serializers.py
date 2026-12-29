@@ -27,6 +27,12 @@ def pan_card_field(**kwargs):
         write_only=True, validators=[validate_image_size], **kwargs)
 
 
+def e_sign_field(**kwargs):
+    # ImageField checks the content really is an image, not just the extension
+    return serializers.ImageField(
+        write_only=True, validators=[validate_image_size], **kwargs)
+
+
 class BranchSerializer(serializers.ModelSerializer):
     class Meta:
         model = Branch
@@ -51,6 +57,7 @@ class SalesPersonReadSerializer(serializers.ModelSerializer):
     pan_number = serializers.SerializerMethodField()
     aadhaar_number = serializers.SerializerMethodField()
     has_pan_card = serializers.SerializerMethodField()
+    has_e_sign = serializers.SerializerMethodField()
     branches = serializers.SerializerMethodField()
     training_id = serializers.CharField(allow_null=True, required=False)
     current_working_branch = serializers.CharField(source="current_working_branch.branch_name", allow_null=True, required=False)
@@ -62,7 +69,7 @@ class SalesPersonReadSerializer(serializers.ModelSerializer):
             "id", "sp_unique_id", "first_name", "middle_name", "last_name", "sp_name",
             "irdai_urn", "certificate_expiry_date", "effective_date", "mobile_number",
             "email_id", "status", "pan_number", "aadhaar_number", "has_pan_card",
-            "branches", "training_id", "current_working_branch", "created_at", "updated_at"]
+            "has_e_sign", "branches", "training_id", "current_working_branch", "created_at", "updated_at"]
 
     def get_sp_name(self, obj) -> str:
         """Return full name for backward compatibility."""
@@ -79,6 +86,9 @@ class SalesPersonReadSerializer(serializers.ModelSerializer):
 
     def get_has_pan_card(self, obj) -> bool:
         return bool(obj.pan_card)
+
+    def get_has_e_sign(self, obj) -> bool:
+        return bool(obj.e_sign)
 
     @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_branches(self, obj):
@@ -100,6 +110,7 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
         child=serializers.CharField(), write_only=True, required=False,
         help_text="Branch names. Required on create.")
     pan_card = pan_card_field(required=False)
+    e_sign = e_sign_field(required=False)
     training_id = serializers.CharField(allow_null=True, required=False)
     current_working_branch = serializers.SlugRelatedField(slug_field="branch_name", queryset=Branch.objects.filter(is_active=True), write_only=True, allow_null=True, required=False)
 
@@ -109,7 +120,7 @@ class SalesPersonWriteSerializer(serializers.ModelSerializer):
             "sp_unique_id", "first_name", "middle_name", "last_name",
             "irdai_urn", "certificate_expiry_date", "effective_date", "mobile_number",
             "email_id", "status", "pan_number", "aadhaar_number", "pan_card",
-            "branches", "training_id", "current_working_branch"]
+            "e_sign", "branches", "training_id", "current_working_branch"]
         validators = []  # conditional PAN rule is checked by the model
 
     def to_internal_value(self, data):
@@ -194,6 +205,10 @@ class BranchNameSerializer(serializers.Serializer):
 
 class PanCardSerializer(serializers.Serializer):
     pan_card = pan_card_field()
+
+
+class ESignSerializer(serializers.Serializer):
+    e_sign = e_sign_field()
 
 
 class DetailSerializer(serializers.Serializer):

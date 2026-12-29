@@ -22,7 +22,7 @@ from .models import Branch, SalesPerson
 from .permissions import ActionPermission
 from .serializers import (
     BranchMappingSerializer, BranchNameSerializer, BranchSerializer,
-    DetailSerializer, PanCardSerializer, SalesPersonDetailSerializer,
+    DetailSerializer, ESignSerializer, PanCardSerializer, SalesPersonDetailSerializer,
     SalesPersonReadSerializer, SalesPersonWriteSerializer)
 
 BACKENDS = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -108,6 +108,7 @@ class SalesPersonViewSet(viewsets.ModelViewSet):
         "destroy": "sp_master.delete_salesperson",
         "add_branch": CHANGE, "remove_branch": CHANGE,
         "pan_card": {"GET": "sp_master.view_pan_card", "PUT": CHANGE},
+        "e_sign": {"GET": "sp_master.view_e_sign", "PUT": CHANGE},
         "bulk_template": None,  # All authenticated users
         "bulk_upload": None,  # All authenticated users
     }
@@ -185,6 +186,26 @@ class SalesPersonViewSet(viewsets.ModelViewSet):
         if not salesperson.pan_card:
             raise Http404("No PAN card uploaded")
         response = FileResponse(salesperson.pan_card.open("rb"))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @extend_schema(methods=["GET"], tags=["Sales Persons"], summary="Download e-sign image",
+                   responses={(200, "image/*"): OpenApiTypes.BINARY})
+    @extend_schema(methods=["PUT"], tags=["Sales Persons"], summary="Upload or replace e-sign",
+                   request={"multipart/form-data": ESignSerializer},
+                   responses=DetailSerializer)
+    @action(detail=True, methods=["get", "put"], url_path="e-sign")
+    def e_sign(self, request, pk=None):
+        salesperson = self.get_object()
+        if request.method == "PUT":
+            serializer = ESignSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            services.update_salesperson(
+                salesperson, dict(serializer.validated_data), request.user)
+            return Response({"detail": "E-sign uploaded"})
+        if not salesperson.e_sign:
+            raise Http404("No e-sign uploaded")
+        response = FileResponse(salesperson.e_sign.open("rb"))
         response["Cache-Control"] = "no-store"
         return response
 
