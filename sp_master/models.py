@@ -25,6 +25,8 @@ class Branch(models.Model):
     cas_branch_id = models.CharField(max_length=50, unique=True, null=True, blank=True)
     branch_name = models.CharField(max_length=255, unique=True)
     branch_code = models.CharField(max_length=50, unique=True, null=True, blank=True)
+    state = models.CharField(max_length=100, null=True, blank=True)
+    city = models.CharField(max_length=100, null=True, blank=True)
     is_active = models.BooleanField(default=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

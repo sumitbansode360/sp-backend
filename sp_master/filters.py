@@ -10,6 +10,8 @@ class BranchFilter(filters.FilterSet):
         fields = {
             "branch_name": ["exact", "icontains"],
             "branch_code": ["exact"],
+            "state": ["exact", "icontains"],
+            "city": ["exact", "icontains"],
             "is_active": ["exact"],
         }
 

@@ -31,7 +31,7 @@ class BranchSerializer(serializers.ModelSerializer):
     class Meta:
         model = Branch
         fields = ["id", "cas_branch_id", "branch_name", "branch_code",
-                  "is_active", "last_synced_at"]
+                  "state", "city", "is_active", "last_synced_at"]
         read_only_fields = fields
 
 

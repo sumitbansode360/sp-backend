@@ -55,6 +55,25 @@ class BranchViewSet(viewsets.ReadOnlyModelViewSet):
     ordering_fields = ["branch_name", "branch_code"]
     ordering = ["branch_name"]
 
+    @extend_schema(methods=["GET"], tags=["Branches"], summary="Get all unique states",
+                   responses={200: [str]})
+    @action(detail=False, methods=["get"], url_path="states", pagination_class=None, filter_backends=[])
+    def states(self, request):
+        """Get list of all unique states."""
+        states = Branch.objects.exclude(state__isnull=True).exclude(state="").values_list('state', flat=True).distinct().order_by('state')
+        return Response(list(states))
+
+    @extend_schema(methods=["GET"], tags=["Branches"], summary="Get cities for a state",
+                   responses={200: [str]})
+    @action(detail=False, methods=["get"], url_path="cities", pagination_class=None, filter_backends=[])
+    def cities(self, request):
+        """Get list of cities for a given state."""
+        state = request.query_params.get('state')
+        if not state:
+            return Response({"detail": "State parameter is required"}, status=status.HTTP_400_BAD_REQUEST)
+        cities = Branch.objects.filter(state=state).exclude(city__isnull=True).exclude(city="").values_list('city', flat=True).distinct().order_by('city')
+        return Response(list(cities))
+
 
 WRITE_DOC = dict(request=SalesPersonWriteSerializer)
 CHANGE = "sp_master.change_salesperson"
