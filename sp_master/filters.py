@@ -15,7 +15,8 @@ class BranchFilter(filters.FilterSet):
 
 
 class SalesPersonFilter(filters.FilterSet):
-    branch = filters.CharFilter(method="filter_branch", label="Active branch name")
+    branch_mapping = filters.CharFilter(method="filter_branch_mapping", label="Branch Assignments")
+    current_working_branch = filters.CharFilter(method="filter_current_working_branch", label="Current Branch")
     search = filters.CharFilter(method="filter_search", label="Search by name")
 
     class Meta:
@@ -32,11 +33,16 @@ class SalesPersonFilter(filters.FilterSet):
             "training_id": ["exact", "icontains"],
         }
 
-    def filter_branch(self, queryset, name, value):
-        # One filter() call, so both conditions apply to the same mapping row
+    def filter_branch_mapping(self, queryset, name, value):
+        # Search in branch mappings (historical assignments)
         return queryset.filter(
-            branch_mappings__branch__branch_name=value,
+            branch_mappings__branch__branch_name__icontains=value,
             branch_mappings__status="Active").distinct()
+
+    def filter_current_working_branch(self, queryset, name, value):
+        # Search in current working branch field
+        return queryset.filter(
+            current_working_branch__branch_name__icontains=value).distinct()
 
     def filter_search(self, queryset, name, value):
         # Search across all name fields for backward compatibility
