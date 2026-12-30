@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model
 from drf_spectacular.utils import extend_schema
 from .emails import send_password_reset_email
 from .serializers import (
-    CustomTokenObtainPairSerializer, ForgotPasswordSerializer,
+    ChangePasswordSerializer, CustomTokenObtainPairSerializer, ForgotPasswordSerializer,
     MessageSerializer, ResetPasswordSerializer, UserSerializer)
 
 User = get_user_model()
@@ -193,3 +193,46 @@ def reset_password_view(request, uidb64, token):
     )
 
     return Response({'detail': 'Your password has been reset. You can now log in.'})
+
+
+@extend_schema(
+    tags=['Authentication'],
+    summary='Change password for authenticated user',
+    description='Change the password for the currently authenticated user. Requires old password for verification.',
+    request=ChangePasswordSerializer,
+    responses={200: MessageSerializer},
+)
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def change_password_view(request):
+    """
+    Change password for authenticated user.
+    """
+    serializer = ChangePasswordSerializer(
+        data=request.data,
+        context={'request': request}
+    )
+    serializer.is_valid(raise_exception=True)
+
+    user = request.user
+    user.set_password(serializer.validated_data['new_password'])
+    user.save(update_fields=['password'])
+
+    # Blacklist all outstanding tokens for this user
+    for outstanding in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=outstanding)
+
+    # Log password change
+    from sp_master.audit import log_action
+    log_action(
+        actor=user,
+        action='UPDATE',
+        entity_type='User',
+        entity_id=str(user.id),
+        old_values={'email': user.email},
+        new_values={'email': user.email, 'action': 'password_change'},
+        source='UI',
+        request=request
+    )
+
+    return Response({'detail': 'Password changed successfully.'}, status=status.HTTP_200_OK)

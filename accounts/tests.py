@@ -357,3 +357,114 @@ class AccountsTests(APITestCase):
             "add_salesperson",
             response.data["user_permissions"]
         )
+
+    def test_change_password_with_correct_old_password(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.post(
+            "/api/auth/change-password/",
+            {
+                "old_password": "Orbit#Cloud739",
+                "new_password": "NewStr0ng!Pass#",
+                "confirm_password": "NewStr0ng!Pass#"
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.data["detail"],
+            "Password changed successfully."
+        )
+
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_password("NewStr0ng!Pass#"))
+
+        # Reset password for other tests
+        self.admin.set_password("Orbit#Cloud739")
+        self.admin.save()
+
+    def test_change_password_with_incorrect_old_password(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.post(
+            "/api/auth/change-password/",
+            {
+                "old_password": "WrongPassword123!",
+                "new_password": "NewStr0ng!Pass#",
+                "confirm_password": "NewStr0ng!Pass#"
+            }
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("old_password", response.data)
+
+    def test_change_password_passwords_mismatch(self):
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.post(
+            "/api/auth/change-password/",
+            {
+                "old_password": "Orbit#Cloud739",
+                "new_password": "NewPass123!",
+                "confirm_password": "DifferentPass123!"
+            }
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("confirm_password", response.data)
+
+    def test_change_password_requires_authentication(self):
+        response = self.client.post(
+            "/api/auth/change-password/",
+            {
+                "old_password": "Orbit#Cloud739",
+                "new_password": "NewStr0ng!Pass#",
+                "confirm_password": "NewStr0ng!Pass#"
+            }
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_change_password_revokes_old_tokens(self):
+        login_response = self.client.post("/api/token/", {
+            "email": "admin@example.com",
+            "password": "Orbit#Cloud739"
+        })
+
+        self.assertEqual(login_response.status_code, 200)
+
+        old_refresh = login_response.data["refresh"]
+
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.post(
+            "/api/auth/change-password/",
+            {
+                "old_password": "Orbit#Cloud739",
+                "new_password": "NewStr0ng!Pass#",
+                "confirm_password": "NewStr0ng!Pass#"
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        # Try to refresh with old token - should fail
+        self.client.force_authenticate(user=None)
+        response = self.client.post(
+            "/api/token/refresh/",
+            {"refresh": old_refresh}
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+        # Login with new password should work
+        new_login_response = self.client.post("/api/token/", {
+            "email": "admin@example.com",
+            "password": "NewStr0ng!Pass#"
+        })
+
+        self.assertEqual(new_login_response.status_code, 200)
+
+        # Reset password for other tests
+        self.admin.set_password("Orbit#Cloud739")
+        self.admin.save()
