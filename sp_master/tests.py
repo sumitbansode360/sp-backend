@@ -676,7 +676,7 @@ class BulkUploadTests(APITestCase):
         headers = [
             "Sr No.", "Branch", "First Name", "Middle Name", "Last Name",
             "Employee No", "Training ID", "URN No", "Valid Upto Date",
-            "Effective Date", "E-mail Id", "Phone Number", "Aadhar Number",
+            "E-mail Id", "Phone Number", "Aadhar Number",
             "PAN Number", "PAN Signature",
         ]
         ws.append(headers)
@@ -707,11 +707,10 @@ class BulkUploadTests(APITestCase):
         """Test bulk upload with valid records."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Rajesh", "Kumar", "Sharma", "EMP001", "TRN001", "URN001", valid_upto, effective, "rajesh@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
-            [2, "Mumbai", "Amit", "", "Patel", "EMP002", "TRN002", "URN002", valid_upto, effective, "amit@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],
+            [1, "Pune", "Rajesh", "Kumar", "Sharma", "EMP001", "TRN001", "URN001", valid_upto, "rajesh@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [2, "Mumbai", "Amit", "", "Patel", "EMP002", "TRN002", "URN002", valid_upto, "amit@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -749,10 +748,9 @@ class BulkUploadTests(APITestCase):
         """Test that invalid PAN format is caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "INVALIDPAN", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "INVALIDPAN", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -768,10 +766,9 @@ class BulkUploadTests(APITestCase):
         """Test that invalid mobile number is caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "12345", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "12345", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -783,10 +780,9 @@ class BulkUploadTests(APITestCase):
         """Test that invalid Aadhaar is caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -798,10 +794,9 @@ class BulkUploadTests(APITestCase):
         """Test that invalid email is caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "invalid-email", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "invalid-email", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -813,11 +808,10 @@ class BulkUploadTests(APITestCase):
         """Test that missing required fields are caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         # Missing First Name
         data_rows = [
-            [1, "Pune", "", "Kumar", "Sharma", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "", "Kumar", "Sharma", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -827,11 +821,8 @@ class BulkUploadTests(APITestCase):
 
     def test_bulk_upload_invalid_date_format(self):
         """Test that invalid date format is caught."""
-        today = timezone.localdate()
-        effective = today.strftime("%d-%m-%Y")
-
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", "invalid-date", effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", "invalid-date", "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -840,13 +831,12 @@ class BulkUploadTests(APITestCase):
         self.assertEqual(response.status_code, 422)
 
     def test_bulk_upload_valid_upto_before_effective(self):
-        """Test that Valid Upto Date before Effective Date is caught."""
+        """Test that Valid Upto Date in the past is caught."""
         today = timezone.localdate()
-        valid_upto = today.strftime("%d-%m-%Y")
-        effective = (today + timedelta(days=365)).strftime("%d-%m-%Y")
+        valid_upto = (today - timedelta(days=10)).strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -858,10 +848,9 @@ class BulkUploadTests(APITestCase):
         """Test that non-existent branch is caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "NonExistentBranch", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "NonExistentBranch", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -873,11 +862,10 @@ class BulkUploadTests(APITestCase):
         """Test that duplicates within workbook are caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test1", "", "User1", "EMP001", "TRN001", "URN001", valid_upto, effective, "test1@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
-            [2, "Mumbai", "Test2", "", "User2", "EMP001", "TRN002", "URN002", valid_upto, effective, "test2@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],  # Duplicate Employee No
+            [1, "Pune", "Test1", "", "User1", "EMP001", "TRN001", "URN001", valid_upto, "test1@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [2, "Mumbai", "Test2", "", "User2", "EMP001", "TRN002", "URN002", valid_upto, "test2@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],  # Duplicate Employee No
         ]
 
         file = self.create_excel_file(data_rows)
@@ -890,7 +878,6 @@ class BulkUploadTests(APITestCase):
         """Test that duplicates against database are caught."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         # Create an existing SP
         SalesPerson.objects.create(
@@ -911,7 +898,7 @@ class BulkUploadTests(APITestCase):
         )
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN002", valid_upto, effective, "test@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],  # Duplicate Employee No
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN002", valid_upto, "test@test.com", "9876543211", "123456789013", "ABCDE1235F", ""],  # Duplicate Employee No
         ]
 
         file = self.create_excel_file(data_rows)
@@ -923,10 +910,9 @@ class BulkUploadTests(APITestCase):
         """Test that multiple errors on same row are all reported."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "invalid-email", "12345", "123456", "INVALIDPAN", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "invalid-email", "12345", "123456", "INVALIDPAN", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -938,10 +924,9 @@ class BulkUploadTests(APITestCase):
         """Test that bulk upload does NOT create BranchMapping records."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -960,10 +945,9 @@ class BulkUploadTests(APITestCase):
         """Test that bulk upload sets status to Active."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -989,10 +973,9 @@ class BulkUploadTests(APITestCase):
         """Test that error workbook contains Validation Error column."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "INVALIDPAN", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "INVALIDPAN", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -1018,11 +1001,10 @@ class BulkUploadTests(APITestCase):
         """Test that mixed valid and invalid rows return error workbook and create no records."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Valid", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "valid@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
-            [2, "Pune", "Invalid", "", "User", "EMP002", "TRN002", "URN002", valid_upto, effective, "invalid-email", "9876543211", "123456789013", "INVALIDPAN", ""],
+            [1, "Pune", "Valid", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "valid@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [2, "Pune", "Invalid", "", "User", "EMP002", "TRN002", "URN002", valid_upto, "invalid-email", "9876543211", "123456789013", "INVALIDPAN", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -1035,12 +1017,11 @@ class BulkUploadTests(APITestCase):
         """Test that field length limits are enforced."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         # First name > 100 chars
         long_name = "A" * 101
         data_rows = [
-            [1, "Pune", long_name, "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", long_name, "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -1057,11 +1038,11 @@ class BulkUploadTests(APITestCase):
         headers = [
             "Sr No.", "Branch", "First Name", "Middle Name", "Last Name",
             "Employee No", "Training ID", "URN No", "Valid Upto Date",
-            "Effective Date", "E-mail Id", "Phone Number", "Aadhar Number",
+            "E-mail Id", "Phone Number", "Aadhar Number",
             "PAN Number", "PAN Signature",
         ]
         ws.append(headers)
-        ws.append([1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", "01-01-2026", "01-01-2025", "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""])
+        ws.append([1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", "01-01-2026", "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""])
 
         buffer = io.BytesIO()
         wb.save(buffer)
@@ -1122,7 +1103,7 @@ class BulkUploadTests(APITestCase):
         headers = [
             "Sr No.", "Branch", "First Name", "Middle Name", "Last Name",
             "Employee No", "Training ID", "URN No", "Valid Upto Date",
-            "Effective Date", "E-mail Id", "Phone Number", "Aadhar Number",
+            "E-mail Id", "Phone Number", "Aadhar Number",
             "PAN Number", "PAN Signature",
         ]
         ws.append(headers)  # Only headers, no data
@@ -1172,10 +1153,9 @@ class BulkUploadTests(APITestCase):
 
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -1187,10 +1167,9 @@ class BulkUploadTests(APITestCase):
         """Test that non-alphanumeric URN is rejected."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN@123", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN@123", valid_upto, "test@test.com", "9876543210", "123456789012", "ABCDE1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
@@ -1202,7 +1181,6 @@ class BulkUploadTests(APITestCase):
         """Test that database IntegrityError triggers rollback."""
         today = timezone.localdate()
         valid_upto = (today + timedelta(days=365)).strftime("%d-%m-%Y")
-        effective = today.strftime("%d-%m-%Y")
 
         # Create an existing SP with same PAN
         SalesPerson.objects.create(
@@ -1224,7 +1202,7 @@ class BulkUploadTests(APITestCase):
 
         # Try to upload with same PAN (should be caught by duplicate check, not IntegrityError)
         data_rows = [
-            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, effective, "test@test.com", "9876543210", "123456789012", "TESTP1234F", ""],
+            [1, "Pune", "Test", "", "User", "EMP001", "TRN001", "URN001", valid_upto, "test@test.com", "9876543210", "123456789012", "TESTP1234F", ""],
         ]
 
         file = self.create_excel_file(data_rows)
