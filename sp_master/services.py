@@ -116,23 +116,6 @@ def update_salesperson(salesperson, data, user, request=None):
     )
 
     current = {m.branch.branch_name: m for m in active_mappings(salesperson)}
-    if salesperson.status != SalesPerson.Status.ACTIVE:
-        for mapping in current.values():
-            old_mapping_values = model_to_dict_for_audit(mapping)
-            mapping.end(user)
-            new_mapping_values = model_to_dict_for_audit(mapping)
-            log_action(
-                actor=user,
-                action='UPDATE',
-                entity_type='BranchMapping',
-                entity_id=str(mapping.id),
-                old_values=old_mapping_values,
-                new_values=new_mapping_values,
-                source='UI',
-                request=request
-            )
-        return salesperson
-
     if names is not None:
         wanted = dict.fromkeys(names)
         for name, mapping in current.items():
@@ -167,7 +150,7 @@ def update_salesperson(salesperson, data, user, request=None):
                     request=request
                 )
 
-    if not active_mappings(salesperson).exists():
+    if salesperson.status == SalesPerson.Status.ACTIVE and not active_mappings(salesperson).exists():
         raise serializers.ValidationError(
             {"branches": "An Active SP needs at least one branch."})
     return salesperson

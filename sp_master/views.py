@@ -92,7 +92,6 @@ VIEW = "sp_master.view_salesperson"
     update=doc("Sales Persons", "Replace a sales person",
                responses=SalesPersonDetailSerializer, **WRITE_DOC),
     partial_update=doc("Sales Persons", "Update a sales person",
-                       description="Inactive or Exited ends all active mappings.",
                        responses=SalesPersonDetailSerializer, **WRITE_DOC),
     destroy=doc("Sales Persons", "Soft delete a sales person (Admin)",
                 responses={200: DetailSerializer}),
