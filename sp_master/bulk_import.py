@@ -30,7 +30,6 @@ EXPECTED_HEADERS = [
     "Training ID",
     "URN No",
     "Valid Upto Date",
-    "Effective Date",
     "E-mail Id",
     "Phone Number",
     "Aadhar Number",
@@ -261,7 +260,6 @@ def validate_row(row_data, row_number, seen_values):
     training_id = row_data.get("Training ID", "").strip()
     urn = row_data.get("URN No", "").strip()
     valid_upto_str = row_data.get("Valid Upto Date", "").strip()
-    effective_date_str = row_data.get("Effective Date", "").strip()
     email = row_data.get("E-mail Id", "").strip()
     phone = row_data.get("Phone Number", "").strip()
     aadhaar = row_data.get("Aadhar Number", "").strip()
@@ -299,25 +297,20 @@ def validate_row(row_data, row_number, seen_values):
 
     # Validate dates
     valid_upto = parse_date(valid_upto_str)
-    effective_date = parse_date(effective_date_str)
 
     if not valid_upto:
         errors.append("Valid Upto Date is required or invalid format (use DD-MM-YYYY or YYYY-MM-DD).")
-    if not effective_date:
-        errors.append("Effective Date is required or invalid format (use DD-MM-YYYY or YYYY-MM-DD).")
 
-    if valid_upto and effective_date:
-        if valid_upto < effective_date:
-            errors.append("Valid Upto Date cannot be earlier than Effective Date.")
+    if valid_upto:
         if valid_upto < timezone.localdate():
             errors.append("Valid Upto Date must be today or in the future for Active SPs.")
 
-    # Validate branch
+    # Validate branch (case-insensitive)
     if not branch_name:
         errors.append("Branch is required.")
     else:
         try:
-            Branch.objects.get(branch_name=branch_name, is_active=True)
+            Branch.objects.get(branch_name__iexact=branch_name, is_active=True)
         except Branch.DoesNotExist:
             errors.append(f"Branch '{branch_name}' does not exist or is inactive.")
 
@@ -519,7 +512,6 @@ def bulk_import_salespersons(valid_rows, user):
         training_id = row_data.get("Training ID", "").strip() or None
         urn = row_data.get("URN No", "").strip()
         valid_upto_str = row_data.get("Valid Upto Date", "").strip()
-        effective_date_str = row_data.get("Effective Date", "").strip()
         email = row_data.get("E-mail Id", "").strip()
         phone = row_data.get("Phone Number", "").strip()
         aadhaar = row_data.get("Aadhar Number", "").strip()
@@ -528,10 +520,11 @@ def bulk_import_salespersons(valid_rows, user):
 
         # Parse dates
         valid_upto = parse_date(valid_upto_str)
-        effective_date = parse_date(effective_date_str)
+        # Set effective_date to today's date for bulk upload
+        effective_date = timezone.localdate()
 
-        # Get branch
-        branch = Branch.objects.get(branch_name=branch_name, is_active=True)
+        # Get branch (case-insensitive)
+        branch = Branch.objects.get(branch_name__iexact=branch_name, is_active=True)
 
         # Create SalesPerson (no BranchMapping)
         salesperson = SalesPerson(
